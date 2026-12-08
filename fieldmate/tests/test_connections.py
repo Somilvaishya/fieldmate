@@ -83,10 +83,9 @@ class TestEveryConnectionResolves(OutletFixture):
 
 	def test_the_statement_timeout_is_put_back(self):
 		"""The trap above, pinned: after the counts, a session runs without a ceiling again."""
+		# Older v15 builds set a 1 s ceiling here and never lift it; newer ones no longer set it.
+		# Either way the session must come out of the tearDown's reset with none.
 		get_open_count("FieldMate Outlet", self.make_outlet().name)
-		self.assertEqual(
-			float(frappe.db.sql("select @@session.max_statement_time")[0][0]), 1.0,
-			"if Frappe stops setting it, this test and the tearDown can go")
 		self.lift_the_ceiling()
 		self.assertEqual(
 			float(frappe.db.sql("select @@session.max_statement_time")[0][0]), 0.0)
