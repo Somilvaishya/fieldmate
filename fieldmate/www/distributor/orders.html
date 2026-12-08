@@ -14,7 +14,16 @@
     <div class="mark">FM</div>
     <div>
       <div class="title">Distributor Portal</div>
+      {% if depots %}
+      <select class="depot-pick" aria-label="Depot"
+              onchange="location.search = '?depot=' + encodeURIComponent(this.value)">
+        {% for d in depots %}
+        <option value="{{ d.name }}" {% if d.name == distributor %}selected{% endif %}>{{ d.customer_name or d.name }}</option>
+        {% endfor %}
+      </select>
+      {% else %}
       <div class="sub">{{ depot_name }}</div>
+      {% endif %}
     </div>
   </div>
   <div class="who">

@@ -60,9 +60,11 @@ add_to_apps_screen = [
 # home_page = "login"
 
 # website user home page (by Role)
-# role_home_page = {
-# 	"Role": "home_page"
-# }
+# A depot login is a Website User. Without this it lands on the site's home page - often `app`,
+# which is Desk - and sees "Not permitted" instead of its order queue.
+role_home_page = {
+	"FieldMate Distributor": "distributor",
+}
 
 # Generators
 # ----------

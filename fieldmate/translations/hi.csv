@@ -368,3 +368,6 @@ A link can stand for at most {0} days.,एक लिंक ज़्यादा
 The number of opens cannot be negative.,खोलने की संख्या नेगेटिव नहीं हो सकती।
 You can only record your own stock counts.,आप सिर्फ़ अपनी ख़ुद की स्टॉक गिनती दर्ज कर सकते हैं।
 That visit is not yours at this shop.,इस दुकान पर यह विज़िट आपकी नहीं है।
+System Manager,सिस्टम मैनेजर
+Customer {0} was not found.,ग्राहक {0} नहीं मिला।
+No distributor has been set up yet.,अभी तक कोई डिस्ट्रीब्यूटर सेट नहीं किया गया है।

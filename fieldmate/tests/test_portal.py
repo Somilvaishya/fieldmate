@@ -842,6 +842,93 @@ class TestADepotSendsItsOwnSalesFile(PortalFixture):
 		self.assertNotIn(theirs.name, names, "one depot must not see another's book")
 
 
+class TestASystemManagerSeesEveryDepot(PortalFixture):
+	"""A System Manager opens any depot's portal without a Portal User row of their own."""
+
+	def setUp(self):
+		super().setUp()
+		self.boss = frappe.get_doc({
+			"doctype": "User", "email": f"{self.uid('sysman')}@fieldmate.test",
+			"first_name": "Sys", "send_welcome_email": 0,
+			"roles": [{"role": "System Manager"}],
+		}).insert(ignore_permissions=True)
+		self.track("User", self.boss.name)
+		frappe.cache.hdel("fieldmate_portal_depot", self.boss.name)
+
+	def tearDown(self):
+		frappe.cache.hdel("fieldmate_portal_depot", self.boss.name)
+		super().tearDown()
+
+	def as_boss(self, fn, *args, **kwargs):
+		frappe.set_user(self.boss.name)
+		try:
+			return fn(*args, **kwargs)
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_they_get_the_depot_they_pick_with_every_right(self):
+		row = self.as_boss(portal_service.me, depot=self.distributor.name)
+		self.assertEqual(row.distributor, self.distributor.name)
+		self.assertTrue(row.can_accept_orders and row.can_raise_claims and row.can_upload_sales)
+		portal_service.touch(row)  # no Portal User row to stamp, and no error for it
+
+	def test_the_pick_is_remembered_and_can_be_changed(self):
+		other = self.second_depot()
+		self.make_portal_user(other.name)
+		self.as_boss(portal_service.me, depot=other.name)
+		self.assertEqual(self.as_boss(portal_service.me).distributor, other.name)
+		self.as_boss(portal_service.me, depot=self.distributor.name)
+		self.assertEqual(self.as_boss(portal_service.me).distributor, self.distributor.name)
+
+	def test_every_depot_is_in_the_picker(self):
+		other = self.second_depot()
+		self.make_portal_user(other.name)
+		names = {d.name for d in portal_service.depots()}
+		self.assertTrue({self.distributor.name, other.name} <= names)
+
+	def test_an_unknown_depot_is_refused(self):
+		with self.assertRaises(frappe.DoesNotExistError):
+			self.as_boss(portal_service.me, depot="__nobody__")
+
+	def test_they_can_work_the_queue_and_the_log_says_who(self):
+		order = self.routed()
+		row = self.as_boss(portal_service.me, depot=self.distributor.name)
+		done = self.as_boss(portal_service.act, order, "Accepted", row=row)
+		self.assertEqual(done["order_status"], "Accepted")
+		entry = frappe.get_all("FieldMate Order Ingest Log", filters={"order": order},
+		                       fields=["acted_by", "portal_user"])[0]
+		self.assertEqual(entry.acted_by, self.boss.name)
+		self.assertFalse(entry.portal_user)
+
+	def test_a_desk_user_without_the_role_is_still_refused(self):
+		clerk = frappe.get_doc({
+			"doctype": "User", "email": f"{self.uid('clerk')}@fieldmate.test",
+			"first_name": "Clerk", "send_welcome_email": 0,
+		}).insert(ignore_permissions=True)
+		self.track("User", clerk.name)
+		frappe.set_user(clerk.name)
+		try:
+			with self.assertRaises(frappe.PermissionError):
+				portal_service.me()
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_the_pages_render_with_the_picker(self):
+		from frappe.website.page_renderers.template_page import TemplatePage
+
+		for path in ("distributor/orders", "distributor/claims", "distributor/sales"):
+			with self.subTest(path=path):
+				frappe.set_user(self.boss.name)
+				try:
+					answer = TemplatePage(path=path).render()
+					html = (answer.get_data(as_text=True)
+					        if hasattr(answer, "get_data") else str(answer))
+				finally:
+					frappe.set_user("Administrator")
+				self.assertIn("depot-pick", html)
+				self.assertIn(self.distributor.name, html)
+
+
 class TestThePortalPagesActuallyRender(PortalFixture):
 	"""Every test in this file called a service. None of them ever drew a page.
 
@@ -895,6 +982,34 @@ class TestThePortalPagesActuallyRender(PortalFixture):
 		finally:
 			frappe.local.flags.redirect_location = None
 			frappe.set_user("Administrator")
+
+	def test_a_depot_lands_on_its_queue_after_signing_in(self):
+		"""Not on the site's home page, which is often Desk and a 'Not permitted' for a depot."""
+		from frappe.website.utils import get_home_page
+
+		frappe.cache.hdel("home_page", self.depot.user)
+		frappe.set_user(self.depot.user)
+		try:
+			self.assertEqual(get_home_page(), "distributor")
+		finally:
+			frappe.cache.hdel("home_page", self.depot.user)
+			frappe.set_user("Administrator")
+
+	def test_another_apps_open_tile_does_not_take_the_depot_there(self):
+		"""An app whose tile has no permission check sent a depot to /excom after login."""
+		from frappe.apps import get_default_path
+
+		self.assertEqual(frappe.db.get_value("User", self.depot.user, "default_app"), "fieldmate")
+		frappe.set_user(self.depot.user)
+		try:
+			self.assertIsNone(get_default_path(apps=[{"name": "excom", "route": "/excom"}]))
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_a_switched_off_depot_loses_the_default(self):
+		self.depot.is_active = 0
+		self.depot.save(ignore_permissions=True)
+		self.assertFalse(frappe.db.get_value("User", self.depot.user, "default_app"))
 
 	def test_every_class_a_page_uses_has_a_rule_behind_it(self):
 		"""The sales page invented `pad`, `muted` and `r`, and portal.css defined none of them.

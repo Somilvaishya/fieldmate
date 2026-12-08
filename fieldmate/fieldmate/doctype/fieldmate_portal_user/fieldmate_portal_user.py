@@ -46,7 +46,21 @@ class FieldMatePortalUser(Document):
 		grant(self.user) if cint(self.is_active) else revoke(self.user)
 
 
+def land_on_the_portal(user: str) -> None:
+	"""Make FieldMate this login's default app, so signing in ends on /distributor.
+
+	After a login Frappe sends a Website User to `get_default_path()` before it ever reads
+	`role_home_page`. Any app whose apps-screen tile has no permission check counts for that,
+	so a depot was sent to it - /excom on one bench - and met "Not permitted". With FieldMate
+	as the default app the answer is FieldMate's tile, which a Website User never gets; the
+	path comes back empty and Frappe falls through to the role home page.
+	"""
+	frappe.db.set_value("User", user, "default_app", "fieldmate", update_modified=False)
+	frappe.cache.hdel("home_page", user)
+
+
 def grant(user: str) -> None:
+	land_on_the_portal(user)
 	if not frappe.db.exists("Role", PORTAL_ROLE):
 		return
 	if frappe.db.exists("Has Role", {"parent": user, "role": PORTAL_ROLE}):
@@ -60,6 +74,8 @@ def grant(user: str) -> None:
 def revoke(user: str) -> None:
 	"""Drop the role. One login belongs to one depot - the DocType is named on `user` and the
 	field is unique - so there is never a second row still needing it."""
+	if frappe.db.get_value("User", user, "default_app") == "fieldmate":
+		frappe.db.set_value("User", user, "default_app", "", update_modified=False)
 	for name in frappe.get_all("Has Role", filters={"parent": user, "role": PORTAL_ROLE},
 	                           pluck="name"):
 		frappe.delete_doc("Has Role", name, ignore_permissions=True, force=True)
