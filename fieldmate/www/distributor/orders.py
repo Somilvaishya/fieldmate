@@ -17,12 +17,14 @@ def get_context(context):
 		frappe.local.flags.redirect_location = "/login?redirect-to=/distributor/orders"
 		raise frappe.Redirect
 
-	row = portal_service.me()
+	row = portal_service.me(depot=frappe.form_dict.get("depot"))
 	portal_service.touch(row)
 
 	context.no_cache = 1
 	context.portal_user = row
 	context.page = "orders"
+	# A System Manager has no depot of their own and picks one from the header.
+	context.depots = portal_service.depots() if row.get("is_overseer") else []
 	context.distributor = row.distributor
 	context.depot_name = _depot_name(row.distributor)
 	context.full_name = frappe.db.get_value("User", row.user, "full_name") or row.user

@@ -19,6 +19,11 @@ import frappe
 from frappe.utils import cint, now_datetime
 
 PORTAL_ROLE = "FieldMate Distributor"
+# Sees every depot's portal through a picker, with no Portal User row of its own.
+OVERSEER_ROLE = "System Manager"
+# What `distributor_of` answers for a portal login with no active mapping. Not a name any
+# Customer can have, so a filter on it matches nothing.
+NO_DEPOT = "__no_distributor__"
 
 # What the depot may do to an order, and from where. A transition missing from this table is not
 # refused by an `if` somewhere downstream - it is simply not reachable, which is the difference
@@ -40,16 +45,24 @@ ORDER_ACTIONS = tuple(TRANSITIONS)
 # --------------------------------------------------------------------------------------
 
 
-def me(user: str | None = None) -> frappe._dict:
+def me(user: str | None = None, depot: str | None = None) -> frappe._dict:
 	"""The portal row behind this session, or a refusal.
 
 	Refusing rather than returning None matters: a caller that forgot to check would otherwise
 	fall through to an unscoped query, and an unscoped query on this module hands one depot
 	another depot's order book.
+
+	A System Manager is the one exception: they see whichever depot they pick (`depot`, else the
+	one they picked last, else the first), with every right a depot login can be given. Still one
+	depot at a time - the screens, the totals and every write stay keyed on a single distributor,
+	so nothing below this function has to learn a second shape.
 	"""
 	user = user or frappe.session.user
 	if user == "Guest":
 		frappe.throw(frappe._("Please sign in."), frappe.PermissionError)
+
+	if is_overseer(user) and not frappe.db.exists("FieldMate Portal User", {"user": user}):
+		return _overseer_row(user, depot)
 
 	row = frappe.db.get_value(
 		"FieldMate Portal User", {"user": user},
@@ -81,11 +94,75 @@ def distributor_of(user: str | None = None) -> str | None:
 		return None
 	if PORTAL_ROLE not in frappe.get_roles(user):
 		return None
+	# A portal login with no active mapping is a depot of nobody, not "no depot". None here is
+	# the answer for a manager - no filter - so a Distributor whose mapping was switched off, or
+	# never made, read every depot's orders and claims (Phase 10 security pass). Deactivating
+	# somebody widened what they could see.
 	return frappe.db.get_value(
-		"FieldMate Portal User", {"user": user, "is_active": 1}, "distributor")
+		"FieldMate Portal User", {"user": user, "is_active": 1}, "distributor") or NO_DEPOT
+
+
+def is_overseer(user: str | None = None) -> bool:
+	"""Somebody who may open any depot's portal: Administrator and System Manager."""
+	user = user or frappe.session.user
+	return user == "Administrator" or OVERSEER_ROLE in frappe.get_roles(user)
+
+
+def depots() -> list[dict]:
+	"""Every distributor a portal screen could be about, for a System Manager's picker.
+
+	A depot is a Customer something in FieldMate points at as a distributor - a portal login, a
+	shop, an order. Not every Customer: a picker listing ten thousand parties is not a picker.
+	"""
+	names = set()
+	names.update(frappe.get_all("FieldMate Portal User", pluck="distributor", distinct=True))
+	names.update(frappe.get_all("FieldMate Outlet", pluck="distributor", distinct=True))
+	names.update(frappe.get_all("FieldMate Order", pluck="distributor", distinct=True))
+	names.discard(None)
+	names.discard("")
+	if not names:
+		return []
+	return frappe.get_all("Customer", filters={"name": ["in", list(names)], "disabled": 0},
+	                      fields=["name", "customer_name"], order_by="customer_name asc",
+	                      limit_page_length=0)
+
+
+def _overseer_row(user: str, depot: str | None) -> frappe._dict:
+	key = "fieldmate_portal_depot"
+	if depot:
+		if not frappe.db.exists("Customer", depot):
+			frappe.throw(frappe._("Customer {0} was not found.").format(depot),
+			             frappe.DoesNotExistError)
+		frappe.cache.hset(key, user, depot)
+	else:
+		depot = frappe.cache.hget(key, user)
+		if depot and not frappe.db.exists("Customer", depot):
+			depot = None
+	if not depot:
+		first = depots()
+		if not first:
+			frappe.throw(frappe._("No distributor has been set up yet."),
+			             frappe.DoesNotExistError)
+		depot = first[0].name
+
+	return frappe._dict({
+		# No portal row behind it: `touch` skips it, and the order log records the System
+		# Manager under `acted_by` with no portal user, which is what happened.
+		"name": None,
+		"user": user,
+		"distributor": depot,
+		"designation": frappe._("System Manager"),
+		"is_active": 1,
+		"is_overseer": 1,
+		"can_accept_orders": 1,
+		"can_raise_claims": 1,
+		"can_upload_sales": 1,
+	})
 
 
 def touch(row) -> None:
+	if not row.name:
+		return
 	frappe.db.set_value("FieldMate Portal User", row.name, "last_seen_on", now_datetime(),
 	                    update_modified=False)
 

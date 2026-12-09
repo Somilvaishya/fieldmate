@@ -563,7 +563,7 @@ def item_tax_rates(
 		return {}
 
 	try:
-		from erpnext.stock.get_item_details import _get_item_tax_template, get_item_tax_map
+		from erpnext.stock.get_item_details import _get_item_tax_template
 	except ImportError:
 		return {}
 
@@ -603,13 +603,32 @@ def item_tax_rates(
 			continue
 
 		if template not in templates:
-			rates = get_item_tax_map(company, template, as_json=False) or {}
+			rates = _template_rates(company, template)
 			# Summed, and rounded to the basis point. A template holding 9 and 9 answers 1800.
 			templates[template] = round(sum(flt(r) for r in rates.values()) * 100)
 		if templates[template]:
 			out[code] = templates[template]
 
 	return out
+
+
+def _template_rates(company: str, template: str) -> dict[str, float]:
+	"""A template's rate per tax account, for the accounts that belong to this company.
+
+	What ERPNext's `get_item_tax_map` answers, read here instead of through it: newer v15 builds
+	have it demand `select` on Item Tax Template from the session user, and the session pricing a
+	cart is a rep, who holds no ERPNext permissions at all. This is a server-side read of a rate
+	to show on a screen, not something the rep is opening.
+	"""
+	rows = frappe.get_all(
+		"Item Tax Template Detail",
+		filters={"parenttype": "Item Tax Template", "parent": template},
+		fields=["tax_type", "tax_rate"], limit_page_length=0)
+	accounts = {row.tax_type for row in rows if row.tax_type}
+	ours = set(frappe.get_all(
+		"Account", filters={"name": ["in", list(accounts)], "company": company}, pluck="name",
+	)) if accounts else set()
+	return {row.tax_type: flt(row.tax_rate) for row in rows if row.tax_type in ours}
 
 
 def _tax_rows_for(parenttype: str, parents: list[str]) -> dict[str, list]:

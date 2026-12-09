@@ -88,6 +88,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends mariadb-client libmariadb-dev
           npm install -g yarn
+          # The current image's MariaDB client turns TLS on by default and refuses a server
+          # without it - "ERROR 2026: SSL is required, but the server does not support it". The
+          # service container has none. Set it off for every client call, bench's included.
+          printf '[client]\nskip-ssl\n' > ~/.my.cnf
 
       - name: Wait for MariaDB
         run: |

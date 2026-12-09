@@ -55,6 +55,7 @@ a { color: var(--primary); }
 }
 .head .title { font-weight: 650; line-height: 1.2; }
 .head .sub { color: var(--muted); font-size: 13px; line-height: 1.2; }
+.head .depot-pick { font: inherit; font-size: 13px; color: var(--ink, inherit); background: transparent; border: 1px solid var(--line, #ccc); border-radius: 6px; padding: 2px 6px; max-width: 260px; }
 .head .who { text-align: right; line-height: 1.25; }
 .head .who b { font-weight: 650; }
 .head .who span { display: block; color: var(--muted); font-size: 13px; }

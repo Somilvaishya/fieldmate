@@ -29,3 +29,5 @@ fieldmate.patches.merge_the_day_into_one_document
 # twice and nothing on the portal ever rendered it, so the field goes - with whatever was typed
 # into it, which is why this one prints what it is about to lose.
 fieldmate.patches.drop_the_distributor_code
+# A depot login signed in to whichever app shows its tile to everybody, not to its queue.
+fieldmate.patches.send_depots_to_their_portal
