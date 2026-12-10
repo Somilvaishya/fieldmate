@@ -1,6 +1,9 @@
 [pre_model_sync]
 # Patches added in this section will be executed before doctypes are migrated
 # Read docs to understand patches: https://frappeframework.com/docs/v14/user/en/database-migrations
+# Two uploads racing at the start of a day each created a trail. Folded into one here, before the
+# model sync, because the unique key on (field_user, trail_date) cannot go on over duplicates.
+fieldmate.patches.one_trail_per_rep_per_day
 
 [post_model_sync]
 # Patches added in this section will be executed after doctypes are migrated

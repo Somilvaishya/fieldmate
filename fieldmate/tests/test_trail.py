@@ -306,3 +306,48 @@ class TestRouteDistance(VisitFixture):
 		visit = self.check_in(outlet=shop.name, latitude=MODEL_TOWN[0], longitude=MODEL_TOWN[1])
 		self.check_out(visit["visit"])
 		self.assertIsNone(trail_service.measure(self.rep.name, today())["basis"])
+
+
+class TestOneTrailPerRepPerDay(TrailFixture):
+	def ping(self, clock, lat=28.6, lon=77.2):
+		return {"t": f"{today()} {clock}", "lat": lat, "lon": lon, "acc": 8}
+
+	def test_pings_merge_once_each_in_and_across_batches(self):
+		a = [self.ping("10:00:00"), self.ping("10:00:00"), self.ping("10:01:00")]
+		b = [self.ping("10:01:00"), self.ping("10:02:00")]
+		merged = trail_service.merge_pings(a, b)
+		self.assertEqual([p["t"][-8:] for p in merged], ["10:00:00", "10:01:00", "10:02:00"])
+
+	def test_the_database_refuses_a_second_trail_for_the_same_day(self):
+		trail_service.append(self.rep.name, [self.ping("10:00:00")])
+		second = frappe.new_doc("FieldMate Location Trail")
+		second.update({"field_user": self.rep.name, "trail_date": today(), "trail": "[]"})
+		with self.assertRaises((frappe.UniqueValidationError, frappe.DuplicateEntryError)):
+			second.insert(ignore_permissions=True)
+
+	def test_losing_the_race_adds_to_the_trail_that_won(self):
+		"""Two uploads at the start of a day each saw no trail. The second one in must not
+		fail and must not start a second row - its pings go onto the row that won."""
+		from unittest.mock import patch
+
+		won = trail_service.append(self.rep.name, [self.ping("10:00:00")])
+		real = frappe.db.get_value
+		calls = {"n": 0}
+
+		def blind_first_look(*args, **kwargs):
+			# The racing upload's first read, taken before the winner committed.
+			calls["n"] += 1
+			if calls["n"] == 1 and args and args[0] == "FieldMate Location Trail":
+				return None
+			return real(*args, **kwargs)
+
+		with patch.object(frappe.db, "get_value", side_effect=blind_first_look):
+			late = trail_service.append(self.rep.name, [self.ping("10:00:00"), self.ping("10:05:00", lat=28.61)])
+
+		self.assertEqual(late["trail"], won["trail"])
+		self.assertEqual(late["added"], 1)
+		rows = frappe.get_all("FieldMate Location Trail",
+		                      filters={"field_user": self.rep.name, "trail_date": today()}, pluck="name")
+		self.assertEqual(rows, [won["trail"]])
+		path = json.loads(frappe.db.get_value("FieldMate Location Trail", won["trail"], "trail"))
+		self.assertEqual(len(path), 2)

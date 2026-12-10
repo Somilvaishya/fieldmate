@@ -111,6 +111,41 @@ def summarise(pings: list[dict]) -> dict:
 	return summary
 
 
+SUMMARY_FIELDS = ("ping_count", "coarse_ping_count", "total_distance_km", "max_speed_kmph",
+                  "implausible_jumps", "mock_ping_count", "first_ping_on", "last_ping_on")
+
+
+def merge_pings(*batches: list[dict]) -> list[dict]:
+	"""Several lists of pings as one, each timestamp once, first copy kept.
+
+	Repeats inside one batch count too: a phone that saved the same fix twice sent it twice.
+	"""
+	seen = set()
+	out = []
+	for batch in batches:
+		for p in batch or []:
+			if p.get("t") in seen:
+				continue
+			seen.add(p.get("t"))
+			out.append(p)
+	return out
+
+
+def _fill(doc, existing: list[dict], pings: list[dict], day=None, device_id=None) -> list[dict]:
+	"""Put the merged path and its summary on the trail row; return the pings that were new."""
+	before = merge_pings(existing)
+	combined = merge_pings(before, pings)
+	fresh = combined[len(before):]
+	doc.trail = json.dumps(combined, separators=(",", ":"), default=str)
+	for key, value in summarise(combined).items():
+		doc.set(key, value)
+	if day:
+		doc.day = day
+	if device_id:
+		doc.device_id = device_id
+	return fresh
+
+
 def append(field_user: str, pings: list[dict], day: str | None = None,
            device_id: str | None = None, trail_date=None) -> dict:
 	"""Add a batch of pings to today's trail, creating it if this is the first batch.
@@ -119,38 +154,35 @@ def append(field_user: str, pings: list[dict], day: str | None = None,
 	upload after a dropped connection does not inflate the distance a rep is paid for.
 	"""
 	trail_date = getdate(trail_date or now_datetime())
+	key = {"field_user": field_user, "trail_date": trail_date}
 
-	name = frappe.db.get_value(
-		"FieldMate Location Trail", {"field_user": field_user, "trail_date": trail_date}, "name"
-	)
+	name = frappe.db.get_value("FieldMate Location Trail", key, "name")
+	if not name:
+		# The first batch of the day. Another upload may be creating the same row right now;
+		# the unique key on (field_user, trail_date) lets only one of them in, and the other
+		# goes back and adds its pings to the row that won.
+		frappe.db.savepoint("fm_first_trail")
+		try:
+			doc = frappe.new_doc("FieldMate Location Trail")
+			doc.update(key)
+			_fill(doc, [], pings, day, device_id)
+			doc.insert(ignore_permissions=True)
+			fresh = json.loads(doc.trail)
+		except (frappe.UniqueValidationError, frappe.DuplicateEntryError):
+			frappe.db.rollback(save_point="fm_first_trail")
+			# A locking read sees the row the other upload committed; a plain one would still
+			# answer from this transaction's snapshot and find nothing.
+			name = frappe.db.get_value("FieldMate Location Trail", key, "name", for_update=True)
+			if not name:
+				raise
 	if name:
-		doc = frappe.get_doc("FieldMate Location Trail", name)
-		existing = json.loads(doc.trail or "[]")
-	else:
-		doc = frappe.new_doc("FieldMate Location Trail")
-		doc.field_user = field_user
-		doc.trail_date = trail_date
-		existing = []
+		# Read FOR UPDATE, so two batches for the same day queue behind each other instead of
+		# both reading the old path and the second save dropping the first one's pings.
+		doc = frappe.get_doc("FieldMate Location Trail", name, for_update=True)
+		fresh = _fill(doc, json.loads(doc.trail or "[]"), pings, day, device_id)
+		doc.save(ignore_permissions=True)
 
-	# Repeats inside one batch count too: a phone that saved the same fix twice sent it twice.
-	seen = {p.get("t") for p in existing}
-	fresh = []
-	for p in pings or []:
-		if p.get("t") not in seen:
-			seen.add(p.get("t"))
-			fresh.append(p)
-	combined = existing + fresh
-
-	summary = summarise(combined)
-	doc.trail = json.dumps(combined, separators=(",", ":"), default=str)
-	for key, value in summary.items():
-		doc.set(key, value)
-	if day:
-		doc.day = day
-	if device_id:
-		doc.device_id = device_id
-
-	doc.save(ignore_permissions=True)
+	summary = {k: doc.get(k) for k in SUMMARY_FIELDS}
 	remember_position(field_user, fresh)
 	return {"trail": doc.name, "added": len(fresh), "ignored_duplicates": len(pings or []) - len(fresh),
 	        **summary}
