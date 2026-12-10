@@ -214,6 +214,9 @@ def create(payload: dict, user: str | None = None) -> dict:
 		"created_offline": cint(payload.get("created_offline")),
 		"device_id": payload.get("device_id"),
 		"approval_status": "Pending Approval",
+		# A hint, checked by the controller: it must be one of this rep's own active beats,
+		# and without it the beat of the day they have open is used.
+		"primary_beat": payload.get("primary_beat"),
 	})
 
 	doc = frappe.get_doc(data)

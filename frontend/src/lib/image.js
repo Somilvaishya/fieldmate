@@ -42,13 +42,15 @@ function bestFormat() {
   return encodes
 }
 
-export async function compress(file, { maxKb = 120, maxPx = 1280, quality = 0.75 } = {}) {
+export async function compress(file, { maxKb = 120, maxPx = 1280, quality = 0.75, stamp = null } = {}) {
   const bitmap = await createImageBitmap(file)
   const scale = Math.min(1, maxPx / Math.max(bitmap.width, bitmap.height))
   const canvas = document.createElement('canvas')
   canvas.width = Math.round(bitmap.width * scale)
   canvas.height = Math.round(bitmap.height * scale)
-  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+  const ctx = canvas.getContext('2d')
+  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+  drawStamp(ctx, canvas.width, canvas.height, stamp)
 
   const type = bestFormat()
 
@@ -70,6 +72,29 @@ export async function compress(file, { maxKb = 120, maxPx = 1280, quality = 0.75
     // What it actually came out as, not what was asked for.
     type: dataUrl.slice(5, dataUrl.indexOf(';')),
   }
+}
+
+/** Burn lines of text into the bottom of a photo: where and when it was taken.
+ *
+ * In the picture itself rather than beside it, so the evidence travels with the image - a
+ * manager approving a shop, or anybody it is forwarded to, reads the location off the photo.
+ */
+export function drawStamp(ctx, width, height, lines) {
+  const rows = (lines || []).filter(Boolean)
+  if (!rows.length) return 0
+  const size = Math.max(14, Math.round(width / 38))
+  const pad = Math.round(size * 0.6)
+  const lineHeight = Math.round(size * 1.3)
+  const band = pad * 2 + lineHeight * rows.length
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.55)'
+  ctx.fillRect(0, height - band, width, band)
+  ctx.fillStyle = '#ffffff'
+  ctx.font = `600 ${size}px sans-serif`
+  ctx.textBaseline = 'top'
+  rows.forEach((line, i) => {
+    ctx.fillText(line, pad, height - band + pad + i * lineHeight, width - pad * 2)
+  })
+  return band
 }
 
 function sizeKb(dataUrl) {

@@ -4,6 +4,10 @@ from fieldmate.services import importer as importer_service
 from fieldmate.services import outlet as outlet_service
 from fieldmate.tests.test_outlet import OutletFixture
 
+# A rep must photograph a shop to add it.
+PIXEL = ("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ"
+         "AAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+
 
 class TestOutletService(OutletFixture):
 	def setUp(self):
@@ -75,9 +79,10 @@ class TestOutletService(OutletFixture):
 			self.as_user(self.rep.user, outlet_service.detail, self.theirs.name)
 
 	def test_detail_says_why_an_order_is_blocked(self):
+		frappe.db.set_value("FieldMate Outlet", self.mine.name, "approval_status", "Rejected")
 		payload = self.as_user(self.rep.user, outlet_service.detail, self.mine.name)
 		self.assertFalse(payload["can_take_order"])
-		self.assertIn("approval", payload["blocked_reason"])
+		self.assertIn("rejected", payload["blocked_reason"])
 
 	# ---------------------------------------------------------------- create
 
@@ -88,6 +93,7 @@ class TestOutletService(OutletFixture):
 			"distributor": self.mine.distributor,
 			"territory": self.delhi,
 			"approval_status": "Approved",       # the device asking nicely
+			"shop_photo": PIXEL,
 		})
 		self.track("FieldMate Outlet", result["name"])
 		self.assertEqual(
@@ -102,6 +108,7 @@ class TestOutletService(OutletFixture):
 			"distributor": self.mine.distributor,
 			"territory": self.delhi,
 			"client_uuid": self.uid("U"),
+			"shop_photo": PIXEL,
 		}
 		first = self.as_user(self.rep.user, outlet_service.create, payload)
 		second = self.as_user(self.rep.user, outlet_service.create, payload)
@@ -119,7 +126,8 @@ class TestOutletService(OutletFixture):
 	# exercised and a raw `[FieldMate Outlet, FM-OUT-05153]: distributor` reached a phone screen.
 
 	def bare_payload(self, **kwargs):
-		data = {"outlet_name": self.uid("NEW"), "mobile_no": "9800000199"}
+		data = {"outlet_name": self.uid("NEW"), "mobile_no": "9800000199",
+		        "shop_photo": PIXEL}
 		data.update(kwargs)
 		return data
 

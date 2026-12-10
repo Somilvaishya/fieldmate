@@ -113,6 +113,8 @@ const tiles = computed(() => {
   if (openDay.value) {
     out.push({ to: '/cockpit', icon: 'list', title: t('Today so far'),
                note: t('Calls, orders and cash') })
+    out.push({ to: '/map', icon: 'pin', title: t('Route map'),
+               note: t('Your shops and where you are') })
   }
   // No Shops tile. The shops live on the Shops tab in the bar at the bottom, and a second way
   // in from here gave the home screen a shorter copy of that tab - a rep had to work out which

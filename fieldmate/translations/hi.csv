@@ -158,7 +158,7 @@ Say why. A rejected incentive with no reason is a grievance.,कारण बत
 "Scope row {0} excludes everywhere, which switches the scheme off without saying so. Name what it excludes, or delete the row.","स्कोप पंक्ति {0} हर जगह को बाहर कर देती है, जो स्कीम को चुपचाप बंद कर देता है। बताएँ क्या बाहर है, या पंक्ति हटा दें।"
 "Set at least one trigger. A rule with none matches every order in its scope, and a queue holding everything gets approved without being read.","कम से कम एक ट्रिगर तय करें। बिना ट्रिगर वाला नियम अपने दायरे के हर ऑर्डर पर लगता है, और सब कुछ रखने वाली कतार बिना पढ़े मंज़ूर हो जाती है।"
 Shop,दुकान
-Shop is awaiting approval - no order yet,दुकान मंज़ूरी के इंतज़ार में है - अभी ऑर्डर नहीं
+New shop - its order waits for your manager to approve the shop,नई दुकान - इसका ऑर्डर मैनेजर की दुकान-मंज़ूरी का इंतज़ार करेगा
 Shops,दुकानें
 Shops Covered,कवर हुई दुकानें
 Shorter than expected,उम्मीद से छोटी
@@ -240,7 +240,7 @@ This reason needs a note saying what actually happened.,इस कारण क�
 "This shop has no distributor against it, so there is nobody to bill. Ask your manager to set one before you book an order.","इस दुकान के सामने कोई डिस्ट्रीब्यूटर नहीं है, इसलिए बिल करने वाला कोई नहीं। ऑर्डर बुक करने से पहले अपने मैनेजर से एक तय करवाएँ।"
 This shop is marked {0}.,यह दुकान {0} लिखी है।
 This shop is not in your territory.,यह दुकान आपके क्षेत्र में नहीं है।
-"This shop is waiting for approval. You can visit it, but not book an order yet.","यह दुकान मंज़ूरी के इंतज़ार में है। आप यहाँ जा सकते हैं, पर अभी ऑर्डर बुक नहीं कर सकते।"
+This shop was rejected by your manager.,यह दुकान आपके मैनेजर ने अस्वीकार कर दी है।
 "This site has no Expense Claim Type set up, so an approved claim has nothing to post against. Create one before settling claims.","इस साइट पर कोई Expense Claim Type बना नहीं है, इसलिए मंज़ूर दावे के सामने पोस्ट करने को कुछ नहीं है। दावे निपटाने से पहले एक बनाएँ।"
 This visit is already finished.,यह विज़िट पहले ही खत्म हो चुकी है।
 Tick which collections are in this deposit.,टिक करें इस जमा में कौन सी वसूलियाँ हैं।
@@ -371,3 +371,9 @@ That visit is not yours at this shop.,इस दुकान पर यह व�
 System Manager,सिस्टम मैनेजर
 Customer {0} was not found.,ग्राहक {0} नहीं मिला।
 No distributor has been set up yet.,अभी तक कोई डिस्ट्रीब्यूटर सेट नहीं किया गया है।
+"Take a photo of the shopfront. Your manager approves the shop from it.","दुकान के सामने की फ़ोटो लें। आपका मैनेजर इसी से दुकान मंज़ूर करता है।"
+"This shop was rejected by your manager. Orders cannot be booked on it.","यह दुकान आपके मैनेजर ने अस्वीकार कर दी है। इस पर ऑर्डर बुक नहीं हो सकता।"
+a new shop awaiting approval,मंज़ूरी के इंतज़ार में एक नई दुकान
+The shop was not approved.,दुकान मंज़ूर नहीं हुई।
+"{0} is a new shop that has not been approved yet. Approve the shop, and this order is released with it.","{0} एक नई दुकान है जो अभी मंज़ूर नहीं हुई। दुकान मंज़ूर करें, यह ऑर्डर उसके साथ आगे भेज दिया जाएगा।"
+The live map is for managers.,लाइव मैप सिर्फ़ मैनेजरों के लिए है।

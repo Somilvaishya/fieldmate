@@ -64,12 +64,19 @@ class TestOutletLifecycle(OutletFixture):
 	def test_outlet_starts_unapproved(self):
 		self.assertEqual(self.make_outlet().approval_status, "Pending Approval")
 
-	def test_pending_outlet_can_be_visited_but_not_sold_to(self):
-		"""Blocking capture in the field guarantees the data never gets entered at all."""
+	def test_pending_outlet_can_be_sold_to(self):
+		"""A new shop takes its first order the day it is added; the order waits for the shop's
+		approval instead of being refused at the counter."""
+		allowed, _reason = self.make_outlet().can_take_order()
+		self.assertTrue(allowed)
+
+	def test_rejected_outlet_cannot_be_sold_to(self):
 		outlet = self.make_outlet()
+		outlet.approval_status = "Rejected"
+		outlet.save(ignore_permissions=True)
 		allowed, reason = outlet.can_take_order()
 		self.assertFalse(allowed)
-		self.assertIn("waiting for approval", reason)
+		self.assertIn("rejected", reason)
 
 	def test_approved_outlet_can_take_an_order(self):
 		outlet = self.make_outlet()

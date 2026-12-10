@@ -161,6 +161,10 @@ def price(doc, lines=None) -> dict:
 	if doc.rates_locked_on:
 		return {}
 
+	# Before the schemes run: a shop still awaiting approval is sold to for cash, and a scheme
+	# that rewards a payment term must see the term the order will actually carry.
+	hold_for_a_new_shop(doc)
+
 	# Read what the rep actually entered - a count of cases against the UOM they chose - and let
 	# `cart_for` convert it to base units. Reading `qty` instead would be reading a column the
 	# server fills, which is empty on the way in and silently dropped the whole line.
@@ -399,6 +403,28 @@ def _write_totals(doc, result: dict) -> None:
 	doc.totals_match = 1 if (not proposed or abs(proposed - flt(doc.net_total)) < 0.005) else 0
 
 
+def hold_for_a_new_shop(doc) -> None:
+	"""An order on a shop nobody has approved yet: taken, paid for on delivery, and held.
+
+	The rep is at the counter and the shopkeeper wants stock now, so the order is not refused -
+	refusing it is how a new shop is lost on its first day. It waits instead, as Pending Approval,
+	until a manager approves the shop; approving the shop releases it, rejecting the shop cancels
+	it (`release_for_outlet`, `cancel_for_outlet`). Credit is switched to cash on delivery so no
+	money is lent to a shop nobody has vetted, and no credit limit can block the order either.
+	"""
+	status = None
+	if doc.party_type != "Customer" and doc.outlet:
+		status = frappe.db.get_value("FieldMate Outlet", doc.outlet, "approval_status")
+	if status == "Rejected":
+		frappe.throw(frappe._("This shop was rejected by your manager. Orders cannot be booked "
+		                      "on it."))
+	waiting = status == "Pending Approval"
+	doc.awaiting_outlet_approval = 1 if waiting else 0
+	if waiting and (doc.payment_term or "Credit") == "Credit":
+		doc.payment_term = "Cash on Delivery"
+		doc.credit_days = 0
+
+
 def _write_credit(doc, result: dict) -> None:
 	on_credit = (doc.payment_term or "Credit") == "Credit"
 	party = doc.customer if doc.party_type == "Customer" else doc.outlet
@@ -419,11 +445,12 @@ def _write_credit(doc, result: dict) -> None:
 	# when `breached`, and a value threshold has to be above zero to match, so neither branch
 	# could catch an order the plain call misses.
 	rule = pick_approval_rule(doc)
-	doc.approval_required = 1 if rule else 0
+	held = bool(rule) or cint(doc.awaiting_outlet_approval)
+	doc.approval_required = 1 if held else 0
 	doc.approval_rule = rule
-	if rule and doc.approval_status in (None, "", "Not Required"):
+	if held and doc.approval_status in (None, "", "Not Required"):
 		doc.approval_status = "Pending"
-	elif not rule and doc.approval_status in (None, ""):
+	elif not held and doc.approval_status in (None, ""):
 		doc.approval_status = "Not Required"
 
 
@@ -1158,7 +1185,10 @@ def notify_approver(doc) -> int:
 	courtesy.
 	"""
 	told = 0
-	for user in approver_users(doc):
+	users = approver_users(doc)
+	if not users and cint(doc.awaiting_outlet_approval):
+		users = _manager_logins(doc.field_user)
+	for user in users:
 		try:
 			frappe.get_doc({
 				"doctype": "Notification Log",
@@ -1170,13 +1200,58 @@ def notify_approver(doc) -> int:
 				"email_content": frappe._(
 					"{0} booked {1} for {2}. It was stopped by {3} and is waiting on you."
 				).format(doc.field_user, frappe.format_value(doc.grand_total, {"fieldtype": "Currency"}),
-				         doc.outlet or doc.customer, doc.approval_rule),
+				         doc.outlet or doc.customer,
+				         doc.approval_rule or frappe._("a new shop awaiting approval")),
 			}).insert(ignore_permissions=True)
 			told += 1
 		except Exception:
 			# One bad recipient must not swallow the rest, and must not take the hold with it.
 			frappe.log_error(title=f"fieldmate approval notify {user}")
 	return told
+
+
+def _manager_logins(field_user: str) -> list[str]:
+	managers = field_user_service.managers_of(field_user)
+	if not managers:
+		return []
+	return frappe.get_all("FieldMate Field User", filters={"name": ["in", managers]},
+	                      pluck="user")
+
+
+def release_for_outlet(outlet: str) -> list[str]:
+	"""The shop was approved: send on the orders that were waiting for it.
+
+	An order also stopped by an approval rule is not released here - the rule's approver still
+	decides it, as they would have for any shop. It only stops waiting on the shop.
+	"""
+	released = []
+	for name in frappe.get_all("FieldMate Order",
+	                           filters={"outlet": outlet, "docstatus": 1,
+	                                    "awaiting_outlet_approval": 1}, pluck="name"):
+		doc = frappe.get_doc("FieldMate Order", name)
+		# Modified bumped: the rep's phone pulls on `modified` and must hear the shop came good.
+		doc.db_set("awaiting_outlet_approval", 0, update_modified=True)
+		if doc.order_status != "Pending Approval" or doc.approval_rule:
+			continue
+		doc.db_set("approval_status", "Approved", update_modified=False)
+		doc.db_set("approved_by", frappe.session.user, update_modified=False)
+		doc.db_set("approved_on", now_datetime(), update_modified=False)
+		route(frappe.get_doc("FieldMate Order", name))
+		released.append(name)
+	return released
+
+
+def cancel_for_outlet(outlet: str) -> list[str]:
+	"""The shop was rejected: its waiting orders go with it."""
+	cancelled = []
+	for name in frappe.get_all("FieldMate Order",
+	                           filters={"outlet": outlet, "docstatus": 1,
+	                                    "awaiting_outlet_approval": 1}, pluck="name"):
+		doc = frappe.get_doc("FieldMate Order", name)
+		doc.db_set("approval_status", "Rejected", update_modified=False)
+		withdraw_and_cancel(doc, frappe._("The shop was not approved."))
+		cancelled.append(name)
+	return cancelled
 
 
 def assert_may_approve(doc, approver: str) -> None:
@@ -1245,6 +1320,12 @@ def approve(name: str, decision: str, remarks: str | None = None,
 		frappe.throw("An order cannot be approved by the person who booked it.")
 
 	assert_may_approve(doc, approver)
+
+	if decision == "Approved" and cint(doc.awaiting_outlet_approval):
+		# Releasing the order would sell, on delivery, to a shop nobody has approved. The shop
+		# is the decision; approving it releases this order with it.
+		frappe.throw(frappe._("{0} is a new shop that has not been approved yet. Approve the "
+		                      "shop, and this order is released with it.").format(doc.outlet))
 
 	doc.db_set("approval_status", decision, update_modified=False)
 	doc.db_set("approved_by", approver, update_modified=False)

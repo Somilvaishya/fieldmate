@@ -16,6 +16,7 @@ import math
 
 import frappe
 from frappe.utils import cint, flt, get_datetime, getdate, now_datetime
+from frappe.utils.data import convert_utc_to_system_timezone
 
 EARTH_RADIUS_KM = 6371.0
 
@@ -131,8 +132,13 @@ def append(field_user: str, pings: list[dict], day: str | None = None,
 		doc.trail_date = trail_date
 		existing = []
 
+	# Repeats inside one batch count too: a phone that saved the same fix twice sent it twice.
 	seen = {p.get("t") for p in existing}
-	fresh = [p for p in (pings or []) if p.get("t") not in seen]
+	fresh = []
+	for p in pings or []:
+		if p.get("t") not in seen:
+			seen.add(p.get("t"))
+			fresh.append(p)
 	combined = existing + fresh
 
 	summary = summarise(combined)
@@ -145,8 +151,46 @@ def append(field_user: str, pings: list[dict], day: str | None = None,
 		doc.device_id = device_id
 
 	doc.save(ignore_permissions=True)
+	remember_position(field_user, fresh)
 	return {"trail": doc.name, "added": len(fresh), "ignored_duplicates": len(pings or []) - len(fresh),
 	        **summary}
+
+
+def remember_position(field_user: str, pings: list[dict]) -> bool:
+	"""Keep the newest usable fix on the rep's record, for the live map.
+
+	A coarse fix (a cell tower's guess) is skipped for the reason the distance skips it: it lands
+	a hundred metres off and would make a rep standing still look like they were moving. A batch
+	that arrives late - an offline morning uploading at noon - never moves the marker backwards.
+	"""
+	usable = [p for p in pings or []
+	          if p.get("lat") not in (None, "") and p.get("lon") not in (None, "") and p.get("t")
+	          and (p.get("acc") in (None, "") or flt(p["acc"]) <= MAX_ACCURACY_M)]
+	if not usable:
+		return False
+	newest = max(usable, key=lambda p: str(p["t"]))
+	seen_on = ping_time_on_site(newest["t"])
+	held = frappe.db.get_value("FieldMate Field User", field_user, "last_location_on")
+	if held and get_datetime(held) >= seen_on:
+		return False
+	frappe.db.set_value("FieldMate Field User", field_user, {
+		"last_latitude": flt(newest["lat"]),
+		"last_longitude": flt(newest["lon"]),
+		"last_accuracy_m": cint(newest.get("acc") or 0),
+		"last_location_on": seen_on,
+	}, update_modified=False)
+	return True
+
+
+def ping_time_on_site(t):
+	"""A ping's time as the site's clock reads it.
+
+	The phone stamps pings in UTC (`toISOString`), and the trail keeps them that way - distance
+	and speed only ever compare one ping with another, so the zone cancels out. Anything compared
+	with the server's own clock must convert first: read as site time, a fix taken a minute ago in
+	India is five and a half hours old, and the live map showed a rep who was riding as Offline.
+	"""
+	return convert_utc_to_system_timezone(get_datetime(t)).replace(tzinfo=None)
 
 
 def distance_for(field_user: str, date) -> float:

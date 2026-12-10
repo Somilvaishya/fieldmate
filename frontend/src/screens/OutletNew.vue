@@ -1,10 +1,12 @@
 <script setup>
 import { ref } from 'vue'
 import { api, ApiError } from '../api/client'
-import { getMeta, putRecord } from '../db'
+import { db, getMeta, putRecord, setMeta } from '../db'
 import { enqueue } from '../sync/outbox'
 import { getPosition } from '../lib/geo'
 import { compress } from '../lib/image'
+import { likelyDuplicate } from '../lib/nearby'
+import { openDay, ensure as ensureDay } from '../stores/day'
 import Icon from '../components/Icon.vue'
 import { t } from '../lib/i18n'
 
@@ -26,6 +28,11 @@ const locating = ref(false)
 const busy = ref(false)
 const error = ref('')
 const saved = ref(null)
+// A shop on this phone that looks like the one being added. Asked about once, then saved anyway.
+const duplicate = ref(null)
+const duplicateCleared = ref(false)
+
+ensureDay().catch(() => {})
 
 async function locate() {
   error.value = ''
@@ -41,20 +48,48 @@ async function locate() {
   }
 }
 
+function stampTime(d = new Date()) {
+  return d.toLocaleString('en-IN', {
+    day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+  })
+}
+
+// The pin is taken with the photo, not on a separate tap: the rep is standing at the shopfront
+// at that moment, and a photo and a pin captured together cannot disagree about where it was.
 async function onPhoto(event) {
   const file = event.target.files?.[0]
   if (!file) return
+  error.value = ''
+  locating.value = true
   try {
-    const settings = (await getMeta('profile'))?.settings || {}
+    let fix = null
+    try {
+      fix = await getPosition()
+      coords.value = { latitude: fix.latitude, longitude: fix.longitude }
+      accuracyM.value = fix.accuracy_m
+    } catch (e) {
+      // The photo is kept without a pin; the rep can tap the location tile to try again.
+      error.value = e.message
+    }
+    const profile = (await getMeta('profile')) || {}
+    const settings = profile.settings || {}
+    const who = profile.field_user?.full_name || profile.field_user?.name || ''
     const out = await compress(file, {
       maxKb: settings.photo_max_kb || 120,
       maxPx: settings.photo_max_dimension_px || 1280,
+      stamp: [
+        fix ? `${fix.latitude}, ${fix.longitude}  ±${fix.accuracy_m} m`
+            : t('Location not available'),
+        [stampTime(), form.value.outlet_name.trim()].filter(Boolean).join('  ·  '),
+        who,
+      ],
     })
     photo.value = out.dataUrl
     photoKb.value = out.kb
   } catch {
     error.value = t('Could not read that photo. Try taking it again.')
   } finally {
+    locating.value = false
     event.target.value = ''
   }
 }
@@ -65,6 +100,16 @@ async function save() {
   if (!/^\d{10}$/.test(form.value.mobile_no.trim())) {
     return (error.value = t('Enter the 10-digit mobile number.'))
   }
+  if (!photo.value) return (error.value = t('Take a photo of the shopfront.'))
+
+  if (!duplicateCleared.value) {
+    const shops = await db.records.where('doctype').equals('FieldMate Outlet').toArray()
+    const found = likelyDuplicate(shops, { ...form.value, ...(coords.value || {}) })
+    if (found) {
+      duplicate.value = found
+      return
+    }
+  }
 
   busy.value = true
   const profile = (await getMeta('profile')) || {}
@@ -72,8 +117,10 @@ async function save() {
   const payload = {
     ...form.value,
     ...(coords.value || {}),
-    shop_photo: photo.value || undefined,
+    shop_photo: photo.value,
     territory: fu.territory,
+    // Today's beat. The server checks it is this rep's own, and puts the shop on the route.
+    primary_beat: openDay.value?.planned_beat || undefined,
     distributor: fu.distributor,
     client_uuid: crypto.randomUUID(),
   }
@@ -100,11 +147,34 @@ async function save() {
         outlet_status: 'Active',
         created_offline: 1,
       })
+      await addToTodaysRoute(payload)
       saved.value = { name: null, offline: true }
     }
   } finally {
     busy.value = false
   }
+}
+
+/** Offline, today's list is the cached copy; the new shop goes on the end of it now, and the
+ * server's own copy replaces it on the next sync. */
+async function addToTodaysRoute(payload) {
+  if (!payload.primary_beat) return
+  const beat = await getMeta('todayBeat')
+  if (!beat || beat.beat !== payload.primary_beat) return
+  const outlets = beat.outlets || []
+  outlets.push({
+    name: payload.client_uuid, outlet_name: payload.outlet_name, mobile_no: payload.mobile_no,
+    city: payload.city, latitude: payload.latitude, longitude: payload.longitude,
+    approval_status: 'Pending Approval', outlet_status: 'Active',
+    sequence: outlets.length + 1,
+  })
+  await setMeta('todayBeat', { ...beat, outlets })
+}
+
+function saveAnyway() {
+  duplicate.value = null
+  duplicateCleared.value = true
+  save()
 }
 
 function again() {
@@ -113,6 +183,8 @@ function again() {
   accuracyM.value = null
   photo.value = null
   saved.value = null
+  duplicate.value = null
+  duplicateCleared.value = false
 }
 </script>
 
@@ -124,7 +196,25 @@ function again() {
     <h2>{{ t('Add a shop') }}</h2>
 
     <form id="newshop" class="top" @submit.prevent="save">
-      <!-- The pin first. It is the one thing that cannot be filled in later from an office. -->
+      <!-- The photo first, and the pin with it: both are taken standing at the shopfront. -->
+      <div class="field">
+        <label>{{ t('Shopfront photo') }} <span class="req">*</span></label>
+        <label class="tile" :class="{ done: photo }">
+          <span class="badge"><Icon name="camera" size="22" /></span>
+          <span class="tile-text">
+            <b v-if="locating">{{ t('Getting a fix…') }}</b>
+            <b v-else>{{ photo ? t('Photo taken') : t('Take a shopfront photo') }}</b>
+            <span class="muted tnum" v-if="photo">
+              {{ t('{kb} KB · tap to retake', { kb: photoKb }) }}
+            </span>
+            <span class="muted" v-else>{{ t('The location is captured with the photo') }}</span>
+          </span>
+          <input type="file" accept="image/*" capture="environment" hidden @change="onPhoto" />
+        </label>
+        <img v-if="photo" :src="photo" class="preview" alt="" />
+      </div>
+
+      <!-- Filled in by the photo; a tap re-takes the pin alone if the fix was poor. -->
       <div class="field">
         <label>{{ t('Shop location') }}</label>
         <button type="button" class="tile" :class="{ done: coords }" :disabled="locating"
@@ -179,23 +269,6 @@ function again() {
         </div>
       </div>
 
-      <div class="field">
-        <label>
-          {{ t('Shopfront photo') }} <span class="muted">{{ t('(optional)') }}</span>
-        </label>
-        <label class="tile" :class="{ done: photo }">
-          <span class="badge"><Icon name="camera" size="22" /></span>
-          <span class="tile-text">
-            <b>{{ photo ? t('Photo taken') : t('Add a shopfront photo') }}</b>
-            <span class="muted tnum" v-if="photo">
-              {{ t('{kb} KB · tap to retake', { kb: photoKb }) }}
-            </span>
-            <span class="muted" v-else>{{ t('Helps your manager approve it faster') }}</span>
-          </span>
-          <input type="file" accept="image/*" capture="environment" hidden @change="onPhoto" />
-        </label>
-      </div>
-
       <p v-if="error" class="err" role="alert"><Icon name="alert" size="18" /> {{ error }}</p>
     </form>
 
@@ -206,6 +279,26 @@ function again() {
       <p class="muted foot">
         {{ t('A manager approves new shops before orders can be booked.') }}
       </p>
+    </div>
+
+    <div v-if="duplicate" class="scrim">
+      <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="duptitle">
+        <span class="grab" aria-hidden="true"></span>
+        <h3 id="duptitle">{{ t('This shop may already exist') }}</h3>
+        <p class="muted">
+          <b>{{ duplicate.shop.outlet_name }}</b>
+          <template v-if="duplicate.reason === 'mobile'">
+            {{ t('has the same mobile number.') }}
+          </template>
+          <template v-else>
+            {{ t('is {m} m from here with a similar name.', { m: duplicate.metres }) }}
+          </template>
+        </p>
+        <RouterLink :to="'/outlet/' + duplicate.shop.name" class="btn-primary">
+          {{ t('Open that shop') }}
+        </RouterLink>
+        <button class="ghost" @click="saveAnyway">{{ t('It is a different shop, save') }}</button>
+      </div>
     </div>
 
     <!-- A sheet, not a centred modal: a modal in the middle of the screen is out of
@@ -252,6 +345,8 @@ label { font-weight: 600; font-size: 16px; }
 .tile.done .badge { background: var(--ok); color: var(--surface); }
 .go { color: var(--muted); flex: none; }
 
+.preview { width: 100%; max-height: 220px; object-fit: cover; border-radius: 6px;
+           border: 1px solid var(--line); }
 .phone { display: flex; gap: 8px; }
 .prefix { display: grid; place-items: center; min-width: 56px; min-height: 48px;
           border-radius: 6px; background: var(--primary-soft); color: var(--primary);

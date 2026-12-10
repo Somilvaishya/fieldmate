@@ -62,7 +62,14 @@ export default defineConfig({
         navigateFallback: BASE + 'index.html',
         navigateFallbackAllowlist: [/^\/assets\/fieldmate\/pwa\//],
         // API responses are never cached. A stale order is worse than no order.
-        runtimeCaching: [{ urlPattern: /\/api\/method\//, handler: 'NetworkOnly' }],
+        runtimeCaching: [
+          { urlPattern: /\/api\/method\//, handler: 'NetworkOnly' },
+          // Street tiles the rep has already seen keep showing when the signal drops.
+          { urlPattern: /^https:\/\/tile\.openstreetmap\.org\//, handler: 'CacheFirst',
+            options: { cacheName: 'osm-tiles',
+                       expiration: { maxEntries: 800, maxAgeSeconds: 7 * 24 * 3600 },
+                       cacheableResponse: { statuses: [0, 200] } } },
+        ],
         cleanupOutdatedCaches: true,
       },
     }),
