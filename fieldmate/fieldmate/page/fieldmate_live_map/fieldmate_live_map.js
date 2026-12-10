@@ -55,20 +55,15 @@ function esc(text) {
 	return frappe.utils.escape_html(text == null ? '' : String(text));
 }
 
-// The rep as a delivery rider seen from the side, in a white badge ringed in their status colour.
+// The rep: the delivery-rider picture (same one the phone's route map uses) in a white badge
+// ringed in the colour of what they are doing, their first name underneath.
+const RIDER_PICTURE = '/assets/fieldmate/images/rep-rider.gif';
+
 function rider_html(rep, s, selected) {
 	const first = (rep.full_name || '').split(' ')[0];
 	return `<div class="fml-rider ${selected ? 'is-selected' : ''}">
 		<div class="fml-rider-badge" style="border-color:${s.colour}">
-			<svg width="26" height="24" viewBox="0 0 24 22" fill="none" aria-hidden="true">
-				<circle cx="6.5" cy="17" r="2.6" stroke="#0F172A" stroke-width="1.6"/>
-				<circle cx="17.5" cy="17" r="2.6" stroke="#0F172A" stroke-width="1.6"/>
-				<path d="M6.5 17L9 12.5H14L16.5 17" stroke="#0F172A" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-				<path d="M14 12.5L15.5 8.5H17.5" stroke="#0F172A" stroke-width="1.6" stroke-linecap="round"/>
-				<rect x="4" y="8" width="4.5" height="4" rx="0.8" fill="${s.colour}"/>
-				<circle cx="12.2" cy="5.2" r="2" fill="#0F172A"/>
-				<path d="M10.5 8.5C10.5 7.5 13.5 7.5 14 9.5L12.5 12H10L10.5 8.5Z" fill="#0F172A"/>
-			</svg>
+			<img src="${RIDER_PICTURE}" alt="" width="34" height="34" draggable="false">
 		</div>
 		<span class="fml-rider-name">${esc(first)}</span>
 	</div>`;
@@ -406,7 +401,7 @@ frappe.pages['fieldmate-live-map'].on_page_load = function (wrapper) {
 			const on = state.selected === rep.name;
 			L.marker([rep.latitude, rep.longitude], {
 				icon: L.divIcon({ className: 'fml-icon', html: rider_html(rep, s, on),
-					iconSize: [72, 64], iconAnchor: [36, 22] }),
+					iconSize: [72, 70], iconAnchor: [36, 25] }),
 				zIndexOffset: on ? 2000 : 1000,
 			}).bindTooltip(`<b>${esc(rep.full_name)}</b><br>${s.label} · ${esc(seen(rep.located_on))}`,
 				{ direction: 'top', offset: [0, -20] })
@@ -715,8 +710,9 @@ $(`<style>
 .fml-rider { display: flex; flex-direction: column; align-items: center; gap: 2px; transition: transform 120ms; }
 .fml-rider:hover { transform: scale(1.05); }
 .fml-rider.is-selected { transform: scale(1.12); }
-.fml-rider-badge { width: 40px; height: 40px; border-radius: 50%; background: #fff; border: 3px solid;
+.fml-rider-badge { width: 46px; height: 46px; border-radius: 50%; background: #fff; border: 3px solid;
 	display: grid; place-items: center; box-shadow: 0 4px 12px rgba(15,23,42,.18); }
+.fml-rider-badge img { width: 34px; height: 34px; display: block; }
 .fml-rider-name { padding: 1px 6px; border-radius: 999px; background: #fff; border: 1px solid #E2E8F0;
 	box-shadow: 0 1px 2px rgba(15,23,42,.08); font-size: 11px; font-weight: 600; color: #0F172A; white-space: nowrap; }
 .fml-shop-pin { transition: transform 120ms; transform-origin: bottom center; }

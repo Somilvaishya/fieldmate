@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { nextStop } from '../src/lib/nearby'
-import { shopState, shopSvg, riderSvg, SHOP_COLOURS } from '../src/lib/mapIcons'
+import { shopState, shopSvg, SHOP_COLOURS } from '../src/lib/mapIcons'
 
 const shops = [
   { name: 'A', outlet_name: 'Alpha', sequence: 1, latitude: 28.6000, longitude: 77.2000 },
@@ -54,15 +54,14 @@ describe('shopState', () => {
 })
 
 describe('marker svg', () => {
-  it('puts the route number on the shop pin and the colour on the rider', () => {
+  it('puts the route number on the shop pin', () => {
     expect(shopSvg('#123456', '7')).toContain('>7</text>')
     expect(shopSvg('#123456')).not.toContain('<text')
-    expect(riderSvg('#abcdef')).toContain('#abcdef')
   })
 })
 
 import { roadRoute, straightRoute, etaParts, midpoint, needsReroute } from '../src/lib/routing'
-import { scooterSvg, destinationSvg, facesLeft } from '../src/lib/mapIcons'
+import { destinationSvg, facesLeft } from '../src/lib/mapIcons'
 
 const from = { latitude: 28.6, longitude: 77.2 }
 const to = { latitude: 28.61, longitude: 77.2 }
@@ -121,9 +120,7 @@ describe('eta and line helpers', () => {
 })
 
 describe('rider and destination markers', () => {
-  it('mirrors the rider only when facing left', () => {
-    expect(scooterSvg('#f00')).not.toContain('scale(-1 1)')
-    expect(scooterSvg('#f00', true)).toContain('scale(-1 1)')
+  it('colours the next-stop pin', () => {
     expect(destinationSvg('#123')).toContain('#123')
   })
 
@@ -132,5 +129,21 @@ describe('rider and destination markers', () => {
     expect(facesLeft(from, { latitude: 28.6, longitude: 77.201 }, true)).toBe(false)
     expect(facesLeft(from, { latitude: 28.6, longitude: 77.20001 }, true)).toBe(true)
     expect(facesLeft(null, from, true)).toBe(true)
+  })
+})
+
+import { shopSvg as pinSvg, riderBadgeHtml } from '../src/lib/mapIcons'
+
+describe('route map design markers', () => {
+  it('writes the route number in white on the coloured pin', () => {
+    const svg = pinSvg('#006c49', '3')
+    expect(svg).toContain('fill="#006c49"')
+    expect(svg).toMatch(/fill="#fff"[^>]*>3<\/text>/)
+  })
+
+  it('shows the rider picture, mirrored only when riding left', () => {
+    expect(riderBadgeHtml('/r.png')).toContain('src="/r.png"')
+    expect(riderBadgeHtml('/r.png', false)).not.toContain('fm-rider left')
+    expect(riderBadgeHtml('/r.png', true)).toContain('fm-rider left')
   })
 })

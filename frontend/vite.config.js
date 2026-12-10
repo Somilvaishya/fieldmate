@@ -58,7 +58,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,woff2,webmanifest}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,gif,woff2,webmanifest}'],
         navigateFallback: BASE + 'index.html',
         navigateFallbackAllowlist: [/^\/assets\/fieldmate\/pwa\//],
         // API responses are never cached. A stale order is worse than no order.
