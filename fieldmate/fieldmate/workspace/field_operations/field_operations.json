@@ -16,7 +16,7 @@
  "owner": "Administrator",
  "modified_by": "Administrator",
  "creation": "2026-11-23 19:00:00.000000",
- "modified": "2026-11-23 19:00:00.000000",
+ "modified": "2026-12-10 18:00:00.000000",
  "roles": [],
  "quick_lists": [],
  "charts": [
@@ -44,6 +44,12 @@
   }
  ],
  "shortcuts": [
+  {
+   "color": "Blue",
+   "label": "Live Map",
+   "link_to": "fieldmate-live-map",
+   "type": "Page"
+  },
   {
    "color": "Orange",
    "doc_view": "List",
@@ -190,5 +196,5 @@
    "type": "Link"
   }
  ],
- "content": "[{\"id\":\"field_operations-1\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>Waiting on a decision</b></span>\",\"col\":12}},{\"id\":\"field_operations-2\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Shops to approve\",\"col\":3}},{\"id\":\"field_operations-3\",\"type\":\"spacer\",\"data\":{\"col\":12}},{\"id\":\"field_operations-4\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>At a glance</b></span>\",\"col\":12}},{\"id\":\"field_operations-5\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"Reps out today\",\"col\":4}},{\"id\":\"field_operations-6\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"Visits today\",\"col\":4}},{\"id\":\"field_operations-7\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"New shops this month\",\"col\":4}},{\"id\":\"field_operations-8\",\"type\":\"spacer\",\"data\":{\"col\":12}},{\"id\":\"field_operations-9\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>Trends</b></span>\",\"col\":12}},{\"id\":\"field_operations-10\",\"type\":\"chart\",\"data\":{\"chart_name\":\"Productive calls by day\",\"col\":6}},{\"id\":\"field_operations-11\",\"type\":\"chart\",\"data\":{\"chart_name\":\"Visit outcomes, this month\",\"col\":6}},{\"id\":\"field_operations-12\",\"type\":\"spacer\",\"data\":{\"col\":12}},{\"id\":\"field_operations-13\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>Masters and transactions</b></span>\",\"col\":12}},{\"id\":\"field_operations-14\",\"type\":\"card\",\"data\":{\"card_name\":\"Shops and beats\",\"col\":4}},{\"id\":\"field_operations-15\",\"type\":\"card\",\"data\":{\"card_name\":\"People and visits\",\"col\":4}},{\"id\":\"field_operations-16\",\"type\":\"card\",\"data\":{\"card_name\":\"Attendance and travel\",\"col\":4}}]"
+ "content": "[{\"id\": \"field_operations-live-h\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\"><b>Where the team is</b></span>\", \"col\": 12}}, {\"id\": \"field_operations-live-s\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Live Map\", \"col\": 3}}, {\"id\": \"field_operations-live-sp\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"field_operations-1\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\"><b>Waiting on a decision</b></span>\", \"col\": 12}}, {\"id\": \"field_operations-2\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Shops to approve\", \"col\": 3}}, {\"id\": \"field_operations-3\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"field_operations-4\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\"><b>At a glance</b></span>\", \"col\": 12}}, {\"id\": \"field_operations-5\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Reps out today\", \"col\": 4}}, {\"id\": \"field_operations-6\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Visits today\", \"col\": 4}}, {\"id\": \"field_operations-7\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"New shops this month\", \"col\": 4}}, {\"id\": \"field_operations-8\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"field_operations-9\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\"><b>Trends</b></span>\", \"col\": 12}}, {\"id\": \"field_operations-10\", \"type\": \"chart\", \"data\": {\"chart_name\": \"Productive calls by day\", \"col\": 6}}, {\"id\": \"field_operations-11\", \"type\": \"chart\", \"data\": {\"chart_name\": \"Visit outcomes, this month\", \"col\": 6}}, {\"id\": \"field_operations-12\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"field_operations-13\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\"><b>Masters and transactions</b></span>\", \"col\": 12}}, {\"id\": \"field_operations-14\", \"type\": \"card\", \"data\": {\"card_name\": \"Shops and beats\", \"col\": 4}}, {\"id\": \"field_operations-15\", \"type\": \"card\", \"data\": {\"card_name\": \"People and visits\", \"col\": 4}}, {\"id\": \"field_operations-16\", \"type\": \"card\", \"data\": {\"card_name\": \"Attendance and travel\", \"col\": 4}}]"
 }

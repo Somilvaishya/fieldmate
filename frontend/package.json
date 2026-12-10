@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "dexie": "^4.0.8",
+    "leaflet": "1.9.4",
     "vue": "^3.4.38",
     "vue-router": "^4.4.3"
   },

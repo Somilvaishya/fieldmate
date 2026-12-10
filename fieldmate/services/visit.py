@@ -342,7 +342,7 @@ def build_tasks(outlet) -> list[dict]:
 	]
 	if outlet.approval_status != "Approved":
 		tasks.insert(0, {
-			"task": frappe._("Shop is awaiting approval - no order yet"),
+			"task": frappe._("New shop - its order waits for your manager to approve the shop"),
 			"task_type": "Other", "status": "Skipped", "is_mandatory": 0,
 		})
 	return tasks

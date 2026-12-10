@@ -38,6 +38,8 @@ const router = createRouter({
     { path: '/outlet/new', component: OutletNew, name: 'outlet-new' },
     { path: '/outlet/:name', component: OutletDetail, name: 'outlet' },
     { path: '/beats', component: Beats, name: 'beats' },
+    // Loaded on demand: Leaflet is the biggest thing in the app and only this screen needs it.
+    { path: '/map', component: () => import('./screens/RouteMap.vue'), name: 'route-map' },
     { path: '/day/start', component: DayStart, name: 'day-start' },
     { path: '/day/end', component: DayEnd, name: 'day-end' },
 

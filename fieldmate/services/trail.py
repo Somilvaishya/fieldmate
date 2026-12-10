@@ -16,6 +16,7 @@ import math
 
 import frappe
 from frappe.utils import cint, flt, get_datetime, getdate, now_datetime
+from frappe.utils.data import convert_utc_to_system_timezone
 
 EARTH_RADIUS_KM = 6371.0
 
@@ -110,6 +111,41 @@ def summarise(pings: list[dict]) -> dict:
 	return summary
 
 
+SUMMARY_FIELDS = ("ping_count", "coarse_ping_count", "total_distance_km", "max_speed_kmph",
+                  "implausible_jumps", "mock_ping_count", "first_ping_on", "last_ping_on")
+
+
+def merge_pings(*batches: list[dict]) -> list[dict]:
+	"""Several lists of pings as one, each timestamp once, first copy kept.
+
+	Repeats inside one batch count too: a phone that saved the same fix twice sent it twice.
+	"""
+	seen = set()
+	out = []
+	for batch in batches:
+		for p in batch or []:
+			if p.get("t") in seen:
+				continue
+			seen.add(p.get("t"))
+			out.append(p)
+	return out
+
+
+def _fill(doc, existing: list[dict], pings: list[dict], day=None, device_id=None) -> list[dict]:
+	"""Put the merged path and its summary on the trail row; return the pings that were new."""
+	before = merge_pings(existing)
+	combined = merge_pings(before, pings)
+	fresh = combined[len(before):]
+	doc.trail = json.dumps(combined, separators=(",", ":"), default=str)
+	for key, value in summarise(combined).items():
+		doc.set(key, value)
+	if day:
+		doc.day = day
+	if device_id:
+		doc.device_id = device_id
+	return fresh
+
+
 def append(field_user: str, pings: list[dict], day: str | None = None,
            device_id: str | None = None, trail_date=None) -> dict:
 	"""Add a batch of pings to today's trail, creating it if this is the first batch.
@@ -118,35 +154,75 @@ def append(field_user: str, pings: list[dict], day: str | None = None,
 	upload after a dropped connection does not inflate the distance a rep is paid for.
 	"""
 	trail_date = getdate(trail_date or now_datetime())
+	key = {"field_user": field_user, "trail_date": trail_date}
 
-	name = frappe.db.get_value(
-		"FieldMate Location Trail", {"field_user": field_user, "trail_date": trail_date}, "name"
-	)
+	name = frappe.db.get_value("FieldMate Location Trail", key, "name")
+	if not name:
+		# The first batch of the day. Another upload may be creating the same row right now;
+		# the unique key on (field_user, trail_date) lets only one of them in, and the other
+		# goes back and adds its pings to the row that won.
+		frappe.db.savepoint("fm_first_trail")
+		try:
+			doc = frappe.new_doc("FieldMate Location Trail")
+			doc.update(key)
+			_fill(doc, [], pings, day, device_id)
+			doc.insert(ignore_permissions=True)
+			fresh = json.loads(doc.trail)
+		except (frappe.UniqueValidationError, frappe.DuplicateEntryError):
+			frappe.db.rollback(save_point="fm_first_trail")
+			# A locking read sees the row the other upload committed; a plain one would still
+			# answer from this transaction's snapshot and find nothing.
+			name = frappe.db.get_value("FieldMate Location Trail", key, "name", for_update=True)
+			if not name:
+				raise
 	if name:
-		doc = frappe.get_doc("FieldMate Location Trail", name)
-		existing = json.loads(doc.trail or "[]")
-	else:
-		doc = frappe.new_doc("FieldMate Location Trail")
-		doc.field_user = field_user
-		doc.trail_date = trail_date
-		existing = []
+		# Read FOR UPDATE, so two batches for the same day queue behind each other instead of
+		# both reading the old path and the second save dropping the first one's pings.
+		doc = frappe.get_doc("FieldMate Location Trail", name, for_update=True)
+		fresh = _fill(doc, json.loads(doc.trail or "[]"), pings, day, device_id)
+		doc.save(ignore_permissions=True)
 
-	seen = {p.get("t") for p in existing}
-	fresh = [p for p in (pings or []) if p.get("t") not in seen]
-	combined = existing + fresh
-
-	summary = summarise(combined)
-	doc.trail = json.dumps(combined, separators=(",", ":"), default=str)
-	for key, value in summary.items():
-		doc.set(key, value)
-	if day:
-		doc.day = day
-	if device_id:
-		doc.device_id = device_id
-
-	doc.save(ignore_permissions=True)
+	summary = {k: doc.get(k) for k in SUMMARY_FIELDS}
+	remember_position(field_user, fresh)
 	return {"trail": doc.name, "added": len(fresh), "ignored_duplicates": len(pings or []) - len(fresh),
 	        **summary}
+
+
+def remember_position(field_user: str, pings: list[dict]) -> bool:
+	"""Keep the newest usable fix on the rep's record, for the live map.
+
+	A coarse fix (a cell tower's guess) is skipped for the reason the distance skips it: it lands
+	a hundred metres off and would make a rep standing still look like they were moving. A batch
+	that arrives late - an offline morning uploading at noon - never moves the marker backwards.
+	"""
+	usable = [p for p in pings or []
+	          if p.get("lat") not in (None, "") and p.get("lon") not in (None, "") and p.get("t")
+	          and (p.get("acc") in (None, "") or flt(p["acc"]) <= MAX_ACCURACY_M)]
+	if not usable:
+		return False
+	newest = max(usable, key=lambda p: str(p["t"]))
+	seen_on = ping_time_on_site(newest["t"])
+	held = frappe.db.get_value("FieldMate Field User", field_user, "last_location_on")
+	if held and get_datetime(held) >= seen_on:
+		return False
+	frappe.db.set_value("FieldMate Field User", field_user, {
+		"last_latitude": flt(newest["lat"]),
+		"last_longitude": flt(newest["lon"]),
+		"last_accuracy_m": cint(newest.get("acc") or 0),
+		"last_location_on": seen_on,
+	}, update_modified=False)
+	return True
+
+
+def ping_time_on_site(t):
+	"""A ping's time as the site's clock reads it.
+
+	The phone stamps pings in UTC (`toISOString`), and the trail keeps them that way - distance
+	and speed only ever compare one ping with another, so the zone cancels out. Anything compared
+	with the server's own clock must convert first: read as site time, a fix taken a minute ago in
+	India is five and a half hours old, and the live map showed a rep who was riding as Offline.
+	"""
+	return convert_utc_to_system_timezone(get_datetime(t)).replace(tzinfo=None)
 
 
 def distance_for(field_user: str, date) -> float:

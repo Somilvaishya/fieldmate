@@ -85,7 +85,8 @@ class TestEveryBlockFindsItsWidget(FieldMateTestCase):
 
 	def test_the_parent_still_carries_every_decision_number_and_chart(self):
 		parent = frappe.get_doc("Workspace", "FieldMate")
-		self.assertEqual(len(parent.shortcuts), 6)
+		# Six "waiting on a decision" counts, plus the Live Map.
+		self.assertEqual(len(parent.shortcuts), 7)
 		self.assertEqual(len(parent.number_cards), 8)
 		self.assertEqual(len(parent.charts), 7)
 
@@ -127,8 +128,17 @@ class TestEveryWidgetWorks(FieldMateTestCase):
 	def test_every_shortcut_counts(self):
 		for ws in workspaces():
 			for row in ws.shortcuts:
+				if row.type != "DocType":
+					continue
 				frappe.get_list(row.link_to, filters=json.loads(row.stats_filter),
 				                limit_page_length=1)
+
+	def test_every_page_shortcut_opens_a_page(self):
+		for ws in workspaces():
+			for row in ws.shortcuts:
+				if row.type == "Page":
+					self.assertTrue(frappe.db.exists("Page", row.link_to),
+					                f"{ws.name}: {row.label} -> {row.link_to}")
 
 	def test_every_link_points_at_something_real(self):
 		kinds = {"DocType": "DocType", "Report": "Report", "Page": "Page"}
