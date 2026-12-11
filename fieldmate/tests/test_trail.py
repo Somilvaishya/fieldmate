@@ -224,7 +224,7 @@ class TestRouteDistance(VisitFixture):
 		The shop's own pin is still a place, and a shop that was visited is still travel.
 		"""
 		self.start_day()
-		self.visit_at(MODEL_TOWN, latitude=None, longitude=None,
+		self.visit_at(MODEL_TOWN, latitude=None, longitude=None, created_offline=1,
 		              shop_lat=MODEL_TOWN[0], shop_lon=MODEL_TOWN[1])
 		km = trail_service.route_distance_for(self.rep.name, today())
 		self.assertGreater(km, 13)
@@ -234,7 +234,7 @@ class TestRouteDistance(VisitFixture):
 		self.start_day()
 		self.visit_at(MODEL_TOWN)
 		self.visit_at((None, None), shop_lat=None, shop_lon=None,
-		              latitude=None, longitude=None)
+		              latitude=None, longitude=None, created_offline=1)
 		km = trail_service.route_distance_for(self.rep.name, today())
 		self.assertLess(km, 20)
 
@@ -302,7 +302,7 @@ class TestRouteDistance(VisitFixture):
 		shop = self.make_outlet(territory=self.territory, latitude=MODEL_TOWN[0],
 		                        longitude=MODEL_TOWN[1], enable_geo_fence=0,
 		                        approval_status="Approved")
-		self.start_day(latitude=None, longitude=None)
+		self.start_day(latitude=None, longitude=None, created_offline=1)
 		visit = self.check_in(outlet=shop.name, latitude=MODEL_TOWN[0], longitude=MODEL_TOWN[1])
 		self.check_out(visit["visit"])
 		self.assertIsNone(trail_service.measure(self.rep.name, today())["basis"])

@@ -612,6 +612,9 @@ def route(doc) -> None:
 		# Telling them is the other half of the hold. A queue nobody is pointed at is how an
 		# order sits for a week and the rep hears about it from the shopkeeper.
 		notify_approver(doc)
+		# The sale was made at the shop; only the release waits. A visit left at zero read as
+		# "Order Taken, worth nothing" on every figure built off the visit (kgopldummy, Dec 2026).
+		roll_up_to_visit(doc)
 		return
 
 	# A booking waiting on its advance goes nowhere either, and it is a different kind of waiting
@@ -622,6 +625,7 @@ def route(doc) -> None:
 	waiting = advance_position(doc)
 	if waiting["held"]:
 		doc.db_set("order_status", AWAITING_ADVANCE, update_modified=False)
+		roll_up_to_visit(doc)
 		return
 
 	party = doc.customer if doc.party_type == "Customer" else doc.outlet
@@ -653,9 +657,11 @@ def roll_up_to_visit(doc) -> None:
 	"""
 	if not doc.visit:
 		return
+	# A rejected order stays submitted, so docstatus alone counted it as sold.
 	orders = frappe.get_all(
 		"FieldMate Order",
-		filters={"visit": doc.visit, "docstatus": 1},
+		filters={"visit": doc.visit, "docstatus": 1,
+		         "order_status": ["not in", ["Cancelled", "Rejected"]]},
 		fields=["net_total", "total_lines"],
 	)
 	frappe.db.set_value("FieldMate Visit", doc.visit, {
@@ -1343,6 +1349,7 @@ def approve(name: str, decision: str, remarks: str | None = None,
 		route(frappe.get_doc("FieldMate Order", name))
 	else:
 		doc.db_set("order_status", "Rejected", update_modified=False)
+		roll_up_to_visit(doc)
 
 	return summarise(frappe.get_doc("FieldMate Order", name))
 

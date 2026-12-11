@@ -37,6 +37,8 @@ const visitStore = await import('../src/stores/visit')
 
 const NAGPAL = { name: 'FM-OUT-05814', outlet_name: 'Nagpal Complex' }
 const RAJA = { name: 'FM-OUT-05804', outlet_name: 'Raja Kirana' }
+// Where the rep is standing. A check-in without one is refused before anything else.
+const fix = { latitude: 28.6139, longitude: 77.209, accuracy_m: 12 }
 
 /** The rep is standing in Nagpal Complex with the visit open. */
 function standingIn(outlet) {
@@ -84,14 +86,14 @@ describe('the ways through', () => {
     // Offered, spelled out on screen, and never the first thing their thumb finds. Without it a
     // rep whose shop is behind them is stuck outside the next one.
     standingIn(NAGPAL)
-    const visit = await visitStore.checkIn(RAJA, { closeOpen: true })
+    const visit = await visitStore.checkIn(RAJA, { fix, closeOpen: true })
     expect(visit.outlet).toBe(RAJA.name)
     expect(checkIn).toHaveBeenCalledOnce()
     expect(checkIn.mock.calls[0][1].close_open_visit).toBe(1)
   })
 
   it('does not send the override when it was not asked for', async () => {
-    const visit = await visitStore.checkIn(NAGPAL)
+    const visit = await visitStore.checkIn(NAGPAL, { fix })
     expect(visit.outlet).toBe(NAGPAL.name)
     expect(checkIn.mock.calls[0][1].close_open_visit).toBe(0)
   })
@@ -100,10 +102,22 @@ describe('the ways through', () => {
     // A rep re-opening the app, or a push being retried, is at the shop they are standing in.
     // Refusing that would lock them out of it, which is worse than what this fixes.
     standingIn(NAGPAL)
-    await expect(visitStore.checkIn(NAGPAL)).resolves.toBeTruthy()
+    await expect(visitStore.checkIn(NAGPAL, { fix })).resolves.toBeTruthy()
   })
 
   it('checks in freely when no visit is open', async () => {
-    await expect(visitStore.checkIn(RAJA)).resolves.toBeTruthy()
+    await expect(visitStore.checkIn(RAJA, { fix })).resolves.toBeTruthy()
+  })
+})
+
+describe('without a location', () => {
+  it('is refused, and never reaches the server or the outbox', async () => {
+    // GPS off at the counter used to check in anyway and the visit was drawn at the shop's pin.
+    await expect(visitStore.checkIn(RAJA)).rejects.toThrow(/location/i)
+    expect(checkIn).not.toHaveBeenCalled()
+  })
+
+  it('treats 0,0 as no location', async () => {
+    await expect(visitStore.checkIn(RAJA, { fix: { latitude: 0, longitude: 0 } })).rejects.toThrow(/location/i)
   })
 })

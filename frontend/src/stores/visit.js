@@ -5,6 +5,7 @@ import { enqueue } from '../sync/outbox'
 import * as photoQueue from '../sync/photos'
 import * as dayStore from './day'
 import { flushSoon } from '../sync/pinger'
+import { t } from '../lib/i18n'
 
 // The visit the rep is standing in, if any.
 export const activeVisit = ref(null)
@@ -169,6 +170,12 @@ export async function checkIn(outlet, { fix = {}, deviationNote = null,
   // standing between a stray tap and a closed visit.
   const open = activeVisit.value
   if (open && open.outlet !== outlet.name && !closeOpen) throw new OpenVisitError(open)
+
+  // No position, no visit - the screen checks first, this is the floor under every caller.
+  // Offline matters most here: the server takes an offline-queued visit as it comes.
+  if (!(Number(fix.latitude) || Number(fix.longitude))) {
+    throw new Error(t('Your location is needed to check in. Turn on location and try again.'))
+  }
 
   const clientUuid = crypto.randomUUID()
   // Which day this visit belongs to. Offline that is the queued day's client id, which

@@ -109,6 +109,16 @@ def start(field_user: str, payload: dict) -> dict:
 	if cint(settings.get("require_day_start_selfie")) and not payload.get("selfie"):
 		raise frappe.ValidationError(frappe._("Take the start-of-day photo before you begin."))
 
+	# The day starts where the rep is. Without a fix the start point is blank, the route
+	# measurement has no first stop and the live map has nowhere to put them. Offline-queued
+	# starts are still taken, for the reason `visit.check_in` gives.
+	from fieldmate.services.visit import has_fix
+
+	if not has_fix(payload.get("latitude"), payload.get("longitude")) \
+			and not cint(payload.get("created_offline")):
+		raise frappe.ValidationError(
+			frappe._("Your location is needed to start the day. Turn on location and try again."))
+
 	planned = journey_service.day_for(field_user, day_date) or {}
 
 	doc = frappe.get_doc({
@@ -339,10 +349,24 @@ def day_counts(field_user: str, date) -> dict:
 		# Coverage is about the route, so it counts only shops that were on it. Counting
 		# every visit let a rep read 100% coverage on a card that was, two lines below,
 		# naming the planned shops they had not been to.
-		counts["planned_covered"] = frappe.db.count(
+		#
+		# Distinct shops, and not the ones the rep added today. A shop opened on the road joins the
+		# beat, so its visit is "planned" - but the plan's count was taken before it existed, and
+		# letting it fill a slot read 3 of 3 for a day that skipped one of the three (kgopldummy,
+		# Dec 2026). Two visits to one shop are one shop covered, for the same reason.
+		covered = set(frappe.get_all(
 			"FieldMate Visit",
-			{"field_user": field_user, "visit_date": date, "docstatus": 1, "is_planned": 1},
-		)
+			filters={"field_user": field_user, "visit_date": date, "docstatus": 1, "is_planned": 1},
+			pluck="outlet",
+		))
+		if covered:
+			covered -= set(frappe.get_all(
+				"FieldMate Outlet",
+				filters={"name": ["in", list(covered)], "created_by_rep": field_user,
+				         "onboarding_date": getdate(date)},
+				pluck="name",
+			))
+		counts["planned_covered"] = len(covered)
 		counts["productive_visits"] = frappe.db.count(
 			"FieldMate Visit",
 			{"field_user": field_user, "visit_date": date, "docstatus": 1,
@@ -356,7 +380,9 @@ def day_counts(field_user: str, date) -> dict:
 	if frappe.db.table_exists("FieldMate Order"):
 		booked = frappe.get_all(
 			"FieldMate Order",
-			filters={"field_user": field_user, "order_date": getdate(date), "docstatus": 1},
+			# A rejected order stays submitted; it is not a sale the day made.
+			filters={"field_user": field_user, "order_date": getdate(date), "docstatus": 1,
+			         "order_status": ["not in", ["Cancelled", "Rejected"]]},
 			fields=["net_total"],
 		)
 		counts["orders_count"] = len(booked)

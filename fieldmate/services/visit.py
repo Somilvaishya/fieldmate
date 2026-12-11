@@ -46,6 +46,11 @@ class OpenVisitError(frappe.ValidationError):
 		self.visit = visit or {}
 
 
+def has_fix(latitude, longitude) -> bool:
+	"""Whether a payload carries a real position. 0,0 is a blank Float field, not a place."""
+	return bool(flt(latitude) or flt(longitude))
+
+
 def geo_check(outlet_doc, latitude, longitude) -> dict:
 	"""How far the check-in was from the shop, and whether that is outside its fence.
 
@@ -54,7 +59,10 @@ def geo_check(outlet_doc, latitude, longitude) -> dict:
 	"""
 	radius = outlet_doc.effective_geo_fence_radius()
 	no_shop_pin = not (flt(outlet_doc.latitude) and flt(outlet_doc.longitude))
-	no_device_fix = latitude in (None, "") or longitude in (None, "")
+	# 0,0 is no fix too. A Float field stores a blank as 0.0, so a check-in that arrived with no
+	# position reads back as the Gulf of Guinea on the next save - and was measured as a breach
+	# 8,759 km from a shop in Delhi (kgopldummy, Dec 2026).
+	no_device_fix = not has_fix(latitude, longitude)
 	if no_shop_pin or no_device_fix:
 		return {
 			"distance_from_outlet_m": None,
@@ -238,6 +246,14 @@ def check_in(field_user: str, payload: dict) -> dict:
 	# Checked before anything is written, so a refusal leaves no half-made visit behind.
 	if cint(settings_service.value("require_visit_selfie")) and not payload.get("check_in_photo"):
 		frappe.throw(frappe._("Take the photo at the shop before you check in."))
+
+	# No position, no check-in. A visit with no fix cannot be placed, cannot be fenced and was
+	# drawn on the map at the shop's own pin - tester1 checked in at a shop 3.4 km away with GPS
+	# off and it read as a visit there (kgopldummy, Dec 2026). A visit queued offline is still
+	# taken: it already happened, and the phone now refuses to capture one without a fix.
+	if not has_fix(payload.get("latitude"), payload.get("longitude")) \
+			and not cint(payload.get("created_offline")):
+		frappe.throw(frappe._("Your location is needed to check in. Turn on location and try again."))
 
 	# An open visit elsewhere. This used to be closed, always and silently: one tap from the shop
 	# list ended the visit the rep was standing in, stamped it "No Order" and short, and told

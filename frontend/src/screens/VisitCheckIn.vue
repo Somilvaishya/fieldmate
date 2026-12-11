@@ -151,6 +151,12 @@ async function begin({ closeOpen = false } = {}) {
     return
   }
   if (openElsewhere.value && !closeOpen) return backToOpenVisit()
+  // No position, no check-in - online or off. A visit with no fix cannot be placed or fenced,
+  // and the server refuses one too.
+  if (!fix.value) {
+    error.value = t('Your location is needed to check in. Turn on location and try again.')
+    return locate()
+  }
   busy.value = true
   try {
     const visit = await visitStore.checkIn(outlet.value, {
@@ -255,10 +261,12 @@ async function begin({ closeOpen = false } = {}) {
       <button v-if="openElsewhere" class="btn-primary" @click="backToOpenVisit">
         {{ t('Back to {shop}', { shop: openElsewhere.outletName }) }}
       </button>
-      <button v-else class="btn-primary" :disabled="busy || !dayKnown" @click="begin()">
+      <button v-else class="btn-primary" :disabled="busy || !dayKnown || (dayOpen && !fix)"
+              @click="begin()">
         {{ busy ? t('Checking in…')
            : !dayKnown ? t('One moment…')
            : !dayOpen ? t('Start my day')
+           : !fix ? (locating ? t('Getting a fix…') : t('Capture your location to continue.'))
            : outsideFence ? t('Check in with the distance logged')
            : t('Check in') }}
       </button>
