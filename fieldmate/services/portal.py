@@ -98,8 +98,15 @@ def distributor_of(user: str | None = None) -> str | None:
 	# the answer for a manager - no filter - so a Distributor whose mapping was switched off, or
 	# never made, read every depot's orders and claims (Phase 10 security pass). Deactivating
 	# somebody widened what they could see.
-	return frappe.db.get_value(
-		"FieldMate Portal User", {"user": user, "is_active": 1}, "distributor") or NO_DEPOT
+	mapped = frappe.db.get_value(
+		"FieldMate Portal User", {"user": user, "is_active": 1}, "distributor")
+	if mapped:
+		return mapped
+	# Except an overseer. A System Manager who also holds the portal role - an admin account
+	# given every FieldMate role to try things - was scoped to "a depot of nobody" and saw no
+	# orders anywhere in Desk (kgopldummy, Dec 2026). They can open any depot already; hiding
+	# the order list from them protects nothing.
+	return None if is_overseer(user) else NO_DEPOT
 
 
 def is_overseer(user: str | None = None) -> bool:

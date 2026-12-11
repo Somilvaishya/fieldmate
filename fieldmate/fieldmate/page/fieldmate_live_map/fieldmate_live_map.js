@@ -21,8 +21,12 @@ const STATUS = {
 	active: { colour: '#16A34A', bg: '#DCFCE7', fg: '#002109', label: __('Moving'), short: __('Move') },
 	stale: { colour: '#D97706', bg: '#FEF3C7', fg: '#2F1500', label: __('No fix lately'), short: __('Idle') },
 	offline: { colour: '#6B7280', bg: '#F1F5F9', fg: '#334155', label: __('Offline'), short: __('Off') },
+	// Only on a past date: the live states mean nothing about a day that is over.
+	worked: { colour: '#4F46E5', bg: '#E0E7FF', fg: '#1E1B4B', label: __('Worked'), short: __('Worked') },
 };
-const STATUS_ORDER = { on_visit: 0, active: 1, stale: 2, offline: 3 };
+const STATUS_ORDER = { on_visit: 0, active: 1, worked: 1, stale: 2, offline: 3 };
+const LIVE_STATES = ['on_visit', 'active', 'stale', 'offline'];
+const PAST_STATES = ['worked', 'offline'];
 
 const SHOP_COLOUR = {
 	visited: '#16A34A',
@@ -113,7 +117,11 @@ frappe.pages['fieldmate-live-map'].on_page_load = function (wrapper) {
 		selected: null, selected_shop: null, reps: [],
 		options: { reps: [], beats: [], territories: [], channels: [] },
 		updated_at: null, day: null,
+		date: '', // '' is today: the live view. A past date is a look back.
 	};
+	const today = () => frappe.datetime.get_today();
+	const is_past = () => !!state.date && state.date < today();
+	const day_label = () => frappe.datetime.str_to_user(state.date);
 
 	const $root = $(`
 	<div class="fml">
@@ -132,7 +140,7 @@ frappe.pages['fieldmate-live-map'].on_page_load = function (wrapper) {
 					<b data-kpi="stale">0</b><span>${__('No recent location')}</span></div>
 				<div class="fml-kpi"><span class="fml-kpi-icon" style="background:#F1F5F9;color:#6B7280">${icon('cloud_off', 14)}</span>
 					<b data-kpi="offline">0</b><span>${__('Offline')}</span></div>
-				<div class="fml-kpi fml-kpi-total"><span>${__('Total ordered today')}</span><b data-kpi="ordered">0</b></div>
+				<div class="fml-kpi fml-kpi-total"><span data-kpi-label="ordered">${__('Total ordered today')}</span><b data-kpi="ordered">0</b></div>
 			</div>
 		</section>
 
@@ -140,6 +148,7 @@ frappe.pages['fieldmate-live-map'].on_page_load = function (wrapper) {
 			<section class="fml-mapcol">
 				<div class="fml-filters">
 					<div class="fml-filter-row">
+						<input type="date" class="fml-date" data-date aria-label="${__('Date')}" title="${__('Today, or a past day to look back on')}">
 						<select data-filter="territory" aria-label="${__('Territory')}"></select>
 						<select data-filter="field_user" aria-label="${__('Rep')}"></select>
 						<select data-filter="beat" aria-label="${__('Beat')}"></select>
@@ -180,7 +189,7 @@ frappe.pages['fieldmate-live-map'].on_page_load = function (wrapper) {
 						<div class="fml-legend-body">
 							<p>${__('Reps')}</p>
 							<div class="fml-legend-grid">
-								${Object.values(STATUS).map((s) => `<span><i style="background:${s.colour}"></i>${s.label}</span>`).join('')}
+								${LIVE_STATES.map((k) => STATUS[k]).map((s) => `<span><i style="background:${s.colour}"></i>${s.label}</span>`).join('')}
 							</div>
 							<p class="fml-legend-split">${__('Shops')}</p>
 							<div class="fml-legend-grid">
@@ -196,7 +205,7 @@ frappe.pages['fieldmate-live-map'].on_page_load = function (wrapper) {
 
 			<aside class="fml-side">
 				<div class="fml-side-head">
-					<div class="fml-side-title"><h2>${__('Team today')}</h2><span class="fml-count"></span></div>
+					<div class="fml-side-title"><h2 data-side-title>${__('Team today')}</h2><span class="fml-count"></span></div>
 					<label class="fml-search">${icon('search', 16)}
 						<input type="search" placeholder="${__('Search rep')}" aria-label="${__('Search rep')}">
 					</label>
@@ -240,6 +249,18 @@ frappe.pages['fieldmate-live-map'].on_page_load = function (wrapper) {
 		});
 	}
 
+	const $date = $root.find('[data-date]').attr('max', today()).val(today());
+	$date.on('change', function () {
+		const value = $(this).val() || today();
+		// A future day has nothing to show; the input's max already stops most of them.
+		state.date = value >= today() ? '' : value;
+		if (!state.date) $(this).val(today());
+		fitted = false;
+		day_layer.clearLayers();
+		reload();
+		if (state.selected) select(state.selected);
+	});
+
 	$root.on('change', 'select[data-filter]', function () {
 		const name = $(this).data('filter');
 		state[name] = $(this).val() || '';
@@ -250,8 +271,10 @@ frappe.pages['fieldmate-live-map'].on_page_load = function (wrapper) {
 	$root.on('click', '[data-action]', function (e) {
 		const action = $(this).data('action');
 		if (action === 'clear') {
-			Object.assign(state, { territory: '', field_user: '', beat: '', approval_status: '', channel: '', tab: 'all', query: '' });
+			Object.assign(state, { territory: '', field_user: '', beat: '', approval_status: '', channel: '', tab: 'all', query: '', date: '' });
 			$root.find('select[data-filter]').val('');
+			$date.val(today());
+			day_layer.clearLayers();
 			$root.find('.fml-search input').val('');
 			reload();
 		} else if (action === 'refresh') {
@@ -300,7 +323,8 @@ frappe.pages['fieldmate-live-map'].on_page_load = function (wrapper) {
 	}
 
 	function load_reps() {
-		return frappe.call(`${METHOD}.reps`, { field_user: state.field_user || null, territory: state.territory || null })
+		return frappe.call(`${METHOD}.reps`, { field_user: state.field_user || null, territory: state.territory || null,
+			date: state.date || null })
 			.then((r) => {
 				state.reps = r.message || [];
 				state.updated_at = moment();
@@ -333,9 +357,15 @@ frappe.pages['fieldmate-live-map'].on_page_load = function (wrapper) {
 		for (const s of Object.keys(STATUS)) $root.find(`[data-kpi="${s}"]`).text(count(s));
 		$root.find('[data-kpi="ordered"]').text(rupees(team.reduce((t, r) => t + (r.ordered_today || 0), 0)));
 		$root.find('.fml-subtitle').text(state.territory || __('All territories'));
+		const past = is_past();
+		// Live counts are about now; on a past date only the day's total means anything.
+		$root.find('.fml-kpi:not(.fml-kpi-total)').toggle(!past);
+		$root.find('.fml-live').toggle(!past);
+		$root.find('[data-kpi-label="ordered"]').text(past ? __('Total ordered on {0}', [day_label()]) : __('Total ordered today'));
+		$root.find('[data-side-title]').text(past ? __('Team on {0}', [day_label()]) : __('Team today'));
 
 		const tabs = [['all', __('All'), team.length]].concat(
-			Object.entries(STATUS).map(([k, s]) => [k, s.short, count(k)]));
+			(past ? PAST_STATES : LIVE_STATES).map((k) => [k, STATUS[k].short, count(k)]));
 		$root.find('.fml-tabs').html(tabs.map(([k, label, n]) =>
 			`<button type="button" role="tab" data-tab="${k}" aria-selected="${state.tab === k}"
 				class="${state.tab === k ? 'is-on' : ''}">${esc(label)} <span>(${n})</span></button>`).join(''));
@@ -375,7 +405,7 @@ frappe.pages['fieldmate-live-map'].on_page_load = function (wrapper) {
 				</div>
 				<div class="fml-figures">
 					<span>${__('{0} visits', [rep.visits_today])}</span>
-					<span>${__('{0} ordered today', [rupees(rep.ordered_today)])}</span>
+					<span>${is_past() ? __('{0} ordered', [rupees(rep.ordered_today)]) : __('{0} ordered today', [rupees(rep.ordered_today)])}</span>
 				</div>
 				${on ? `
 				<div class="fml-more">
@@ -384,7 +414,7 @@ frappe.pages['fieldmate-live-map'].on_page_load = function (wrapper) {
 						${rep.in_shop_name ? `<span class="fml-at">${esc(rep.in_shop_name)}</span>` : ''}
 					</div>
 					<div class="fml-actions">
-						<button type="button" class="fml-btn-primary" data-action="route">${__("Show today's route")}</button>
+						<button type="button" class="fml-btn-primary" data-action="route">${is_past() ? __('Show route') : __("Show today's route")}</button>
 						<button type="button" class="fml-btn" data-action="open-rep" data-rep="${esc(rep.name)}">${__('Open rep')}</button>
 					</div>
 				</div>` : ''}
@@ -423,7 +453,7 @@ frappe.pages['fieldmate-live-map'].on_page_load = function (wrapper) {
 		render_reps();
 		const rep = state.reps.find((r) => r.name === name);
 		if (rep && rep.latitude != null) map.setView([rep.latitude, rep.longitude], Math.max(map.getZoom(), 15));
-		frappe.call(`${METHOD}.day`, { field_user: name }).then((r) => {
+		frappe.call(`${METHOD}.day`, { field_user: name, date: state.date || null }).then((r) => {
 			state.day = r.message;
 			draw_day();
 		});
@@ -439,14 +469,29 @@ frappe.pages['fieldmate-live-map'].on_page_load = function (wrapper) {
 		const stops = day ? day.visits.filter((v) => v.check_in_latitude != null) : [];
 		if (!has_path && !stops.length) {
 			$banner.removeClass('hidden').find('span')
-				.text(__('{0} has no route recorded today.', [rep ? rep.full_name : '']));
+				.text(is_past() ? __('{0} has no route recorded on {1}.', [rep ? rep.full_name : '', day_label()])
+					: __('{0} has no route recorded today.', [rep ? rep.full_name : '']));
 			return;
 		}
 		$banner.addClass('hidden');
 		if (has_path) {
-			const line = day.path.map((p) => [p[0], p[1]]);
-			L.polyline(line, { color: '#fff', weight: 9, opacity: 0.95, lineCap: 'round', lineJoin: 'round' }).addTo(day_layer);
-			L.polyline(line, { color: '#2563EB', weight: 5, lineCap: 'round', lineJoin: 'round' }).addTo(day_layer);
+			// The phone reports only while the app is open. Where it went quiet for a while, the
+			// two ends are joined faintly and dashed - "we don't know the road here" - instead of
+			// a confident blue line straight across the city.
+			const segments = (day.segments && day.segments.length ? day.segments : [day.path])
+				.map((seg) => seg.map((p) => [p[0], p[1]]));
+			segments.forEach((line, i) => {
+				if (i > 0) {
+					const prev = segments[i - 1];
+					L.polyline([prev[prev.length - 1], line[0]], { color: '#94A3B8', weight: 3, opacity: 0.9,
+						dashArray: '4 8', lineCap: 'round' })
+						.bindTooltip(__('No location recorded in between'), { sticky: true })
+						.addTo(day_layer);
+				}
+				if (line.length < 2) return;
+				L.polyline(line, { color: '#fff', weight: 9, opacity: 0.95, lineCap: 'round', lineJoin: 'round' }).addTo(day_layer);
+				L.polyline(line, { color: '#2563EB', weight: 5, lineCap: 'round', lineJoin: 'round' }).addTo(day_layer);
+			});
 		}
 		stops.forEach((v, i) => {
 			L.marker([v.check_in_latitude, v.check_in_longitude], {
@@ -479,7 +524,7 @@ frappe.pages['fieldmate-live-map'].on_page_load = function (wrapper) {
 				south: b.getSouth(), west: b.getWest(), north: b.getNorth(), east: b.getEast(),
 				territory: state.territory || null, beat: state.beat || null,
 				approval_status: state.approval_status || null, channel: state.channel || null,
-				field_user: state.field_user || null,
+				field_user: state.field_user || null, date: state.date || null,
 			}).then((r) => {
 				shops = (r.message || {}).outlets || [];
 				draw_shops();
@@ -571,7 +616,7 @@ frappe.pages['fieldmate-live-map'].on_page_load = function (wrapper) {
 	}
 	setInterval(update_clock, 5000);
 	setInterval(() => {
-		if (document.visibilityState === 'visible' && frappe.get_route_str() === 'fieldmate-live-map') load_reps();
+		if (!is_past() && document.visibilityState === 'visible' && frappe.get_route_str() === 'fieldmate-live-map') load_reps();
 	}, REFRESH_MS);
 
 	load_options().then(reload);
@@ -614,6 +659,9 @@ $(`<style>
 .fml-filters select { height: 30px; border: 1px solid var(--b); border-radius: 8px; background-color: #fff;
 	font-size: 12px; color: var(--ink); padding: 0 26px 0 8px; max-width: 190px; cursor: pointer; }
 .fml-filters select:focus { border-color: var(--blue); outline: none; box-shadow: 0 0 0 1px var(--blue); }
+.fml-filters .fml-date { height: 30px; border: 1px solid var(--b); border-radius: 8px; background: #fff;
+	font-size: 12px; color: var(--ink); padding: 0 8px; }
+.fml-filters .fml-date:focus { border-color: var(--blue); outline: none; box-shadow: 0 0 0 1px var(--blue); }
 .fml-link { border: 0; background: none; color: var(--blue); font-size: 12px; font-weight: 500;
 	padding: 4px 8px; border-radius: 8px; cursor: pointer; }
 .fml-link:hover { background: #DBE1FF; }

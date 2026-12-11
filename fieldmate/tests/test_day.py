@@ -138,8 +138,8 @@ class TestDayEnd(DayFixture):
 		"""Expense claims read this figure, so it is computed, not typed."""
 		self.start_day()
 		trail_service.append(self.rep.name, [
-			{"t": "2026-09-22 09:00:00", "lat": 28.6139, "lon": 77.2090},
-			{"t": "2026-09-22 09:30:00", "lat": 28.7041, "lon": 77.1025},
+			{"t": f"{today()} 09:00:00", "lat": 28.6139, "lon": 77.2090},
+			{"t": f"{today()} 09:30:00", "lat": 28.7041, "lon": 77.1025},
 		])
 		result = day_service.end(self.rep.name, {"odometer_end": 99999})
 		self.assertGreater(result["distance_km"], 5)

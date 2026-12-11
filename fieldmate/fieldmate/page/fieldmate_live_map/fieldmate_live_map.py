@@ -6,17 +6,17 @@ from fieldmate.services import live_map as live_map_service
 
 
 @frappe.whitelist()
-def reps(field_user: str | None = None, territory: str | None = None):
-	return live_map_service.reps(field_user=field_user, territory=territory)
+def reps(field_user: str | None = None, territory: str | None = None, date: str | None = None):
+	return live_map_service.reps(field_user=field_user, territory=territory, date=date)
 
 
 @frappe.whitelist()
 def outlets(south, west, north, east, territory: str | None = None, beat: str | None = None,
             approval_status: str | None = None, channel: str | None = None,
-            field_user: str | None = None):
+            field_user: str | None = None, date: str | None = None):
 	return live_map_service.outlets(south, west, north, east, territory=territory, beat=beat,
 	                                approval_status=approval_status, channel=channel,
-	                                field_user=field_user)
+	                                field_user=field_user, date=date)
 
 
 @frappe.whitelist()

@@ -40,6 +40,8 @@ export default {
   // because "cannot start" tells a rep nothing they can act on.
   'Capture your location first.': 'पहले अपनी लोकेशन लें।',
   'Capture your location to continue.': 'आगे बढ़ने के लिए लोकेशन लें।',
+  'Your location is needed to check in. Turn on location and try again.':
+    'चेक-इन के लिए आपकी लोकेशन चाहिए। लोकेशन चालू करें और फिर से कोशिश करें।',
   'Take the start-of-day photo first.': 'पहले दिन शुरू करने की फ़ोटो लें।',
   'Take the photo to continue.': 'आगे बढ़ने के लिए फ़ोटो लें।',
   'Could not read that photo. Try taking it again.':

@@ -131,6 +131,20 @@ def merge_pings(*batches: list[dict]) -> list[dict]:
 	return out
 
 
+def _day_of_ping(p: dict):
+	"""The site's calendar day a ping was taken on. A ping with no usable time is today's."""
+	try:
+		return getdate(ping_time_on_site(p["t"])) if p.get("t") else getdate(now_datetime())
+	except Exception:
+		return getdate(now_datetime())
+
+
+def _day_doc(field_user: str, on) -> str | None:
+	"""The FieldMate Day a past date's pings belong to, if the rep had one."""
+	return frappe.db.get_value("FieldMate Day", {"field_user": field_user, "day_date": on,
+	                                             "docstatus": 1}, "name")
+
+
 def _fill(doc, existing: list[dict], pings: list[dict], day=None, device_id=None) -> list[dict]:
 	"""Put the merged path and its summary on the trail row; return the pings that were new."""
 	before = merge_pings(existing)
@@ -152,7 +166,31 @@ def append(field_user: str, pings: list[dict], day: str | None = None,
 
 	Safe to call repeatedly: pings carrying the same timestamp are not added twice, so a retried
 	upload after a dropped connection does not inflate the distance a rep is paid for.
+
+	Each ping goes to the trail of **the day it was taken**, not the day it arrived. A phone that
+	queued last evening's fixes and sent them with this morning's put yesterday's position at the
+	head of today's trail - the live map drew a straight line from where the rep was last night,
+	and the 6 km between the two was counted as today's travel (kgopldummy, Dec 2026). A caller
+	naming `trail_date` keeps the old behaviour: it is saying which day it means.
 	"""
+	if trail_date is None:
+		by_day: dict = {}
+		for p in pings or []:
+			by_day.setdefault(_day_of_ping(p), []).append(p)
+		if len(by_day) > 1:
+			results = [
+				append(field_user, batch, day=day if on == getdate(now_datetime()) else _day_doc(field_user, on),
+				       device_id=device_id, trail_date=on)
+				for on, batch in sorted(by_day.items())
+			]
+			newest = results[-1]
+			return {**newest,
+			        "added": sum(r["added"] for r in results),
+			        "ignored_duplicates": sum(r["ignored_duplicates"] for r in results)}
+		if by_day:
+			trail_date = next(iter(by_day))
+			if trail_date != getdate(now_datetime()):
+				day = _day_doc(field_user, trail_date)
 	trail_date = getdate(trail_date or now_datetime())
 	key = {"field_user": field_user, "trail_date": trail_date}
 
@@ -248,13 +286,18 @@ def measure(field_user: str, date) -> dict:
 	the rep would be reading a sentence about a trail that does not exist, and the manager
 	approving it would be told the same thing.
 	"""
-	trail = flt(frappe.db.get_value(
+	trail = frappe.db.get_value(
 		"FieldMate Location Trail",
 		{"field_user": field_user, "trail_date": getdate(date)},
-		"total_distance_km",
-	))
-	if trail:
-		return {"km": trail, "basis": "trail"}
+		["total_distance_km", "ping_count", "coarse_ping_count"],
+		as_dict=True,
+	)
+	# A trail is decided by its pings, not by its distance. Zero km over sixty good pings is a
+	# measurement - the rep stayed put - and falling through to the route on it replaced that
+	# answer with shop pins: a no-fix visit took its shop's pin 3.4 km away and a desk-bound day
+	# closed at 6.97 km (kgopldummy, Dec 2026). Two usable fixes are enough to have measured.
+	if trail and cint(trail.ping_count) - cint(trail.coarse_ping_count) >= 2:
+		return {"km": flt(trail.total_distance_km), "basis": "trail"}
 
 	# The stop count, not the distance, decides whether anything was measured. A rep who started
 	# the day at the shop downstairs and walked back has a real route that comes to zero km, and

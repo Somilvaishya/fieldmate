@@ -195,7 +195,7 @@ class TestGeoFence(VisitFixture):
 		self.assertEqual(result["geo"]["unmeasurable"], "shop has no pin")
 
 	def test_no_gps_fix_is_a_gap_not_a_breach(self):
-		result = self.check_in(latitude=None, longitude=None)
+		result = self.check_in(latitude=None, longitude=None, created_offline=1)
 		self.assertFalse(result["is_geo_fence_breach"])
 		self.assertEqual(result["geo"]["unmeasurable"], "no gps fix")
 

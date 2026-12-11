@@ -71,8 +71,19 @@ def status_of(row, now=None, on_visit: bool = False, day_open: bool = False) -> 
 
 
 def reps(user: str | None = None, field_user: str | None = None,
-         territory: str | None = None) -> list[dict]:
+         territory: str | None = None, date=None) -> list[dict]:
+	"""Every rep in view and what they are doing - today by default.
+
+	A past date is a look back, not a live view: each rep stands where their last fix of that day
+	put them, with that day's visits and orders, and a status of how the day went rather than
+	what they are doing now.
+	"""
 	assert_may_view(user)
+	on = getdate(date or today())
+	if on > getdate(today()):
+		on = getdate(today())
+	if on < getdate(today()):
+		return _reps_on(user, field_user, territory, on)
 	people = _people(user, field_user, territory)
 	filters = {"status": "Active"}
 	if people is not None:
@@ -89,11 +100,12 @@ def reps(user: str | None = None, field_user: str | None = None,
 		return []
 	names = [r.name for r in rows]
 
-	days = {d.field_user: d for d in frappe.get_all(
-		"FieldMate Day", filters={"field_user": ["in", names], "day_date": today(),
-		                          "status": "Open", "docstatus": 1},
-		fields=["field_user", "start_time", "planned_beat"])}
-	open_days = set(days)
+	# Any day of today's, not only an open one: a rep who has already finished still started.
+	today_days = frappe.get_all(
+		"FieldMate Day", filters={"field_user": ["in", names], "day_date": today(), "docstatus": 1},
+		fields=["field_user", "start_time", "planned_beat", "status"])
+	days = {d.field_user: d for d in today_days}
+	open_days = {d.field_user for d in today_days if d.status == "Open"}
 	in_shop = {}
 	for v in frappe.get_all(
 			"FieldMate Visit",
@@ -140,12 +152,115 @@ def reps(user: str | None = None, field_user: str | None = None,
 	return out
 
 
+def _reps_on(user: str | None, field_user: str | None, territory: str | None, on) -> list[dict]:
+	"""`reps` for a past date: where each rep ended that day, and what the day produced."""
+	people = _people(user, field_user, territory)
+	filters = {"status": "Active"}
+	if people is not None:
+		if not people:
+			return []
+		filters["name"] = ["in", people]
+	rows = frappe.get_all("FieldMate Field User", filters=filters,
+	                      fields=["name", "full_name", "designation", "territory", "mobile_no"],
+	                      limit_page_length=0)
+	if not rows:
+		return []
+	names = [r.name for r in rows]
+
+	days = {d.field_user: d for d in frappe.get_all(
+		"FieldMate Day", filters={"field_user": ["in", names], "day_date": on, "docstatus": 1},
+		fields=["field_user", "start_time", "planned_beat"])}
+	done = {v.field_user: v for v in frappe.get_all(
+		"FieldMate Visit",
+		filters={"field_user": ["in", names], "visit_date": on, "docstatus": ["<", 2]},
+		fields=["field_user", "count(name) as visits", "sum(order_value) as ordered"],
+		group_by="field_user")}
+	last_fix = {}
+	for t in frappe.get_all("FieldMate Location Trail",
+	                        filters={"field_user": ["in", names], "trail_date": on},
+	                        fields=["field_user", "trail"]):
+		path = _usable_path(t.trail)
+		if path:
+			last_fix[t.field_user] = path[-1]
+
+	from fieldmate.services.trail import ping_time_on_site
+
+	out = []
+	for r in rows:
+		fix = last_fix.get(r.name)
+		day = days.get(r.name)
+		row = done.get(r.name) or {}
+		out.append({
+			"name": r.name,
+			"full_name": r.full_name or r.name,
+			"designation": r.designation,
+			"territory": r.territory,
+			"mobile_no": r.mobile_no,
+			"latitude": fix[0] if fix else None,
+			"longitude": fix[1] if fix else None,
+			"accuracy_m": 0,
+			"located_on": str(ping_time_on_site(fix[2])) if fix and fix[2] else None,
+			"day_open": False,
+			"day_started": str(day.start_time) if day and day.start_time else None,
+			"beat": day.planned_beat if day else None,
+			"in_shop": None,
+			"in_shop_name": None,
+			"visits_today": cint(row.get("visits")),
+			"ordered_today": flt(row.get("ordered")),
+			# Worked that day or not. Live states mean nothing about a day that is over.
+			"status": "worked" if (day or fix or row) else "offline",
+		})
+	return out
+
+
+def _usable_path(raw) -> list[list]:
+	"""A stored trail as [lat, lon, t] points in time order, coarse and unplaced fixes dropped."""
+	from fieldmate.services.trail import MAX_ACCURACY_M
+
+	try:
+		pings = json.loads(raw or "[]")
+	except ValueError:
+		return []
+	return [[flt(p["lat"]), flt(p["lon"]), p.get("t")]
+	        for p in sorted(pings, key=lambda p: str(p.get("t") or ""))
+	        if p.get("lat") not in (None, "") and p.get("lon") not in (None, "")
+	        and (p.get("acc") in (None, "") or flt(p["acc"]) <= MAX_ACCURACY_M)]
+
+
+# A gap longer than this between two fixes is not drawn as a road. The phone only reports while
+# the app is open, so two fixes an hour apart say where the rep was twice - not how they got there.
+GAP_MINUTES = 15
+
+
+def segments_of(path: list[list]) -> list[list[list]]:
+	"""The path cut wherever the phone went quiet for longer than GAP_MINUTES."""
+	out, current, previous = [], [], None
+	for point in path:
+		if previous is not None and point[2] and previous[2]:
+			try:
+				quiet = (get_datetime(point[2]) - get_datetime(previous[2])).total_seconds() / 60
+			except Exception:
+				quiet = 0
+			if quiet > GAP_MINUTES and current:
+				out.append(current)
+				current = []
+		current.append(point)
+		previous = point
+	if current:
+		out.append(current)
+	return out
+
+
 def outlets(south: float, west: float, north: float, east: float,
             user: str | None = None, territory: str | None = None, beat: str | None = None,
             approval_status: str | None = None, channel: str | None = None,
-            field_user: str | None = None) -> dict:
-	"""Shops with a pin inside the visible box, read with the caller's own permissions."""
+            field_user: str | None = None, date=None) -> dict:
+	"""Shops with a pin inside the visible box, read with the caller's own permissions.
+
+	"Visited" is about the date the map is showing - today unless the manager looked back.
+	"""
 	assert_may_view(user)
+	on = min(getdate(date or today()), getdate(today()))
 	# Plain comparisons, not `between`: Frappe builds `between` for dates and treats its values
 	# as dates whatever the column is.
 	filters = [
@@ -178,7 +293,7 @@ def outlets(south: float, west: float, north: float, east: float,
 	if rows:
 		for v in frappe.get_all(
 				"FieldMate Visit",
-				filters={"outlet": ["in", [r.name for r in rows]], "visit_date": today(),
+				filters={"outlet": ["in", [r.name for r in rows]], "visit_date": on,
 				         "docstatus": ["<", 2]},
 				fields=["outlet", "min(check_in_time) as first_in"], group_by="outlet"):
 			visited[v.outlet] = str(v.first_in) if v.first_in else ""
@@ -197,16 +312,7 @@ def day_of(field_user: str, date=None, user: str | None = None) -> dict:
 	raw = frappe.db.get_value("FieldMate Location Trail",
 	                          {"field_user": field_user, "trail_date": date},
 	                          ["trail", "total_distance_km"], as_dict=True) or {}
-	try:
-		pings = json.loads(raw.get("trail") or "[]")
-	except ValueError:
-		pings = []
-	from fieldmate.services.trail import MAX_ACCURACY_M
-
-	path = [[flt(p["lat"]), flt(p["lon"]), p.get("t")]
-	        for p in sorted(pings, key=lambda p: str(p.get("t") or ""))
-	        if p.get("lat") not in (None, "") and p.get("lon") not in (None, "")
-	        and (p.get("acc") in (None, "") or flt(p["acc"]) <= MAX_ACCURACY_M)]
+	path = _usable_path(raw.get("trail"))
 
 	visits = frappe.get_all(
 		"FieldMate Visit",
@@ -219,7 +325,8 @@ def day_of(field_user: str, date=None, user: str | None = None) -> dict:
 	                                 fields=["name", "outlet_name"], as_list=True)) if names else {}
 	for v in visits:
 		v["outlet_name"] = shop_names.get(v.outlet, v.outlet)
-	return {"field_user": field_user, "date": str(date), "path": path, "visits": visits,
+	return {"field_user": field_user, "date": str(date), "path": path,
+	        "segments": segments_of(path), "visits": visits,
 	        "distance_km": flt(raw.get("total_distance_km"))}
 
 
