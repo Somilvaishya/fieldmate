@@ -6,6 +6,7 @@ apart, the map drew them as straight chords through buildings, and the marker sa
 """
 
 import inspect
+import itertools
 from unittest.mock import MagicMock, patch
 
 import frappe
@@ -156,7 +157,7 @@ def _osrm_ok(points):
 
 
 class TestRoadMatching(FieldUserFixture):
-	ROAD = [[28.6100 + i * 0.0005, 77.2000, f"2026-12-12 06:00:{i * 5:02d}", 8] for i in range(6)]
+	ROAD = tuple([28.6100 + i * 0.0005, 77.2000, f"2026-12-12 06:00:{i * 5:02d}", 8] for i in range(6))
 
 	def setUp(self):
 		super().setUp()
@@ -225,7 +226,7 @@ class TestRoadMatching(FieldUserFixture):
 		points = [[28.6 + i * 0.001, 77.2, f"t{i}"] for i in range(250)]
 		windows = road_snap.chunks(points)
 		self.assertTrue(all(len(w) <= road_snap.MAX_POINTS for w in windows))
-		for before, after in zip(windows, windows[1:]):
+		for before, after in itertools.pairwise(windows):
 			self.assertEqual(before[-1], after[0])
 		self.assertEqual(windows[-1][-1], points[-1])
 

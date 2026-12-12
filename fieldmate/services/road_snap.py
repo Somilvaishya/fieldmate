@@ -22,6 +22,7 @@ Built to fail quietly, because it depends on a server we do not run:
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 
 import frappe
@@ -57,7 +58,7 @@ def _km(a, b) -> float:
 
 
 def _length(line) -> float:
-	return sum(_km(a, b) for a, b in zip(line, line[1:]))
+	return sum(_km(a, b) for a, b in itertools.pairwise(line))
 
 
 def thin(points: list[list]) -> list[list]:
@@ -123,7 +124,7 @@ def _timestamps(chunk) -> list[int] | None:
 		stamps = [int(get_datetime(p[2]).timestamp()) for p in chunk]
 	except Exception:
 		return None
-	if any(b <= a for a, b in zip(stamps, stamps[1:])):
+	if any(b <= a for a, b in itertools.pairwise(stamps)):
 		return None
 	return stamps
 
