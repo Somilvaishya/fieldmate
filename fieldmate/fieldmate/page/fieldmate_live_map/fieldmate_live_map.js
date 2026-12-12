@@ -563,6 +563,9 @@ frappe.pages['fieldmate-live-map'].on_page_load = function (wrapper) {
 		return frappe.call({ method: `${METHOD}.day`, args: { field_user: name, date: state.date || null } }).then((r) => {
 			if (state.selected !== name) return;
 			state.day = r.message;
+			// Part of the road is still drawn straight because the matching server was asked for
+			// only so much at once: read it again on the next refresh, not in fifteen seconds.
+			if (state.day && state.day.road_segments && !state.day.road_complete) state.day_loaded_at = 0;
 			draw_day();
 		});
 	}
@@ -601,7 +604,10 @@ frappe.pages['fieldmate-live-map'].on_page_load = function (wrapper) {
 			// The phone reports only while the app is open. Where it went quiet for a while, the
 			// two ends are joined faintly and dashed - "we don't know the road here" - instead of
 			// a confident blue line straight across the city.
-			const segments = (day.segments && day.segments.length ? day.segments : [day.path])
+			// Along the roads where the matching server could place them; the raw fixes otherwise.
+			const road = day.road_segments && day.road_segments.length === (day.segments || []).length
+				? day.road_segments : null;
+			const segments = (road || (day.segments && day.segments.length ? day.segments : [day.path]))
 				.map((seg) => seg.map((p) => [p[0], p[1]]));
 			segments.forEach((line, i) => {
 				if (i > 0) {

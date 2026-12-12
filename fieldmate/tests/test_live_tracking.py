@@ -9,9 +9,10 @@ import inspect
 from unittest.mock import MagicMock, patch
 
 import frappe
-from frappe.utils import add_days, today
+import requests
+from frappe.utils import add_days, now_datetime, today
 
-from fieldmate.services import live_push
+from fieldmate.services import live_push, road_snap
 from fieldmate.services import settings as settings_service
 from fieldmate.services import trail as trail_service
 from fieldmate.tests.test_field_user import FieldUserFixture
@@ -146,7 +147,116 @@ class TestPushToWatchingMaps(FieldUserFixture):
 		logged.assert_called_once()
 
 
+def _osrm_ok(points):
+	response = MagicMock(status_code=200)
+	response.json.return_value = {"code": "Ok", "matchings": [{
+		"confidence": 0.9,
+		"geometry": {"coordinates": [[p[1], p[0]] for p in points]}}]}
+	return response
+
+
+class TestRoadMatching(FieldUserFixture):
+	ROAD = [[28.6100 + i * 0.0005, 77.2000, f"2026-12-12 06:00:{i * 5:02d}", 8] for i in range(6)]
+
+	def setUp(self):
+		super().setUp()
+		frappe.cache().delete_value(road_snap.DOWN_KEY)
+		frappe.cache().delete_value(road_snap._limit_key("https://osrm.test"))
+		for size in (road_snap.MAX_POINTS, 3):
+			for chunk in road_snap.chunks(road_snap.thin(self.ROAD), size):
+				frappe.cache().delete_value(road_snap._cache_key("https://osrm.test", chunk))
+
+	def tearDown(self):
+		frappe.cache().delete_value(road_snap.DOWN_KEY)
+		super().tearDown()
+
+	def test_the_line_follows_the_road_and_is_asked_for_once(self):
+		bend = [[28.6100, 77.2000], [28.6110, 77.2004], [28.6125, 77.2000]]
+		with _settings(road_snap_server="https://osrm.test/"), \
+				patch("requests.get", return_value=_osrm_ok(bend)) as get:
+			first = road_snap.snap([self.ROAD])
+			second = road_snap.snap([self.ROAD])
+		self.assertEqual(get.call_count, 1)
+		self.assertTrue(get.call_args.args[0].startswith("https://osrm.test/match/v1/driving/77.200000,28.610000;"))
+		self.assertEqual(first["segments"][0], bend)
+		self.assertEqual(second, first)
+		self.assertTrue(first["complete"])
+
+	def test_a_dead_server_is_left_alone_for_five_minutes(self):
+		with _settings(road_snap_server="https://osrm.test"), \
+				patch("requests.get", side_effect=requests.Timeout()) as get:
+			snapped = road_snap.snap([self.ROAD])
+			self.assertFalse(snapped["complete"])
+			self.assertEqual([p[:2] for p in self.ROAD], snapped["segments"][0])
+			self.assertIsNone(road_snap.snap([self.ROAD]))
+		self.assertEqual(get.call_count, 1)
+
+	def test_a_wild_detour_is_drawn_straight(self):
+		far = [[28.6100, 77.2000], [28.7000, 77.3000], [28.6125, 77.2000]]
+		with _settings(road_snap_server="https://osrm.test"), \
+				patch("requests.get", return_value=_osrm_ok(far)):
+			snapped = road_snap.snap([self.ROAD])
+		self.assertEqual(snapped["segments"][0], [p[:2] for p in self.ROAD])
+
+	def test_the_public_server_is_asked_in_small_windows(self):
+		self.assertEqual(road_snap.limit("https://router.project-osrm.org"), road_snap.PUBLIC_MAX_POINTS)
+		self.assertEqual(road_snap.limit("https://osrm.test"), road_snap.MAX_POINTS)
+
+	def test_too_big_is_learned_not_remembered_as_no_road(self):
+		too_big = MagicMock(status_code=400)
+		too_big.json.return_value = {"code": "TooBig", "message": "Too many trace coordinates"}
+		with _settings(road_snap_server="https://osrm.test"), \
+				patch("requests.get", return_value=too_big):
+			snapped = road_snap.snap([self.ROAD])
+		self.assertFalse(snapped["complete"])
+		self.assertEqual(road_snap.limit("https://osrm.test"), road_snap.MIN_POINTS)
+
+	def test_switched_off(self):
+		with _settings(snap_trail_to_roads=0), patch("requests.get") as get:
+			self.assertIsNone(road_snap.snap([self.ROAD]))
+		get.assert_not_called()
+
+	def test_a_counter_full_of_jitter_is_thinned(self):
+		# Wandering a few metres either way, as a phone on a counter does.
+		still = [[28.61 + (i % 2) * 0.00005, 77.20, f"2026-12-12 06:{i:02d}:00", 8] for i in range(30)]
+		self.assertEqual(len(road_snap.thin(still)), 2)
+
+	def test_a_long_day_goes_in_windows_that_join_up(self):
+		points = [[28.6 + i * 0.001, 77.2, f"t{i}"] for i in range(250)]
+		windows = road_snap.chunks(points)
+		self.assertTrue(all(len(w) <= road_snap.MAX_POINTS for w in windows))
+		for before, after in zip(windows, windows[1:]):
+			self.assertEqual(before[-1], after[0])
+		self.assertEqual(windows[-1][-1], points[-1])
+
+
 class TestTheMapGetsTheRoad(FieldUserFixture):
+	def setUp(self):
+		super().setUp()
+		self.rep = self.make_field_user()
+
+	def tearDown(self):
+		for name in frappe.get_all("FieldMate Location Trail",
+		                           filters={"field_user": self.rep.name}, pluck="name"):
+			frappe.delete_doc("FieldMate Location Trail", name, force=True, ignore_permissions=True)
+		super().tearDown()
+
+	def test_day_of_carries_road_segments_and_keeps_the_raw_path(self):
+		from fieldmate.services import live_map
+
+		trail_service.append(self.rep.name, [
+			{"t": f"{today()} 06:00:00", "lat": 28.61, "lon": 77.20, "acc": 8},
+			{"t": f"{today()} 06:00:10", "lat": 28.6108, "lon": 77.20, "acc": 8},
+		])
+		road = {"segments": [[[28.61, 77.20], [28.6104, 77.2002], [28.6108, 77.20]]], "complete": True}
+		with patch.object(road_snap, "snap", return_value=road) as snap:
+			day = live_map.day_of(self.rep.name)
+		# The matcher is given each fix's accuracy; the map is given the plain path, as before.
+		self.assertEqual(snap.call_args.args[0][0][0][3], 8)
+		self.assertEqual(len(day["path"][0]), 3)
+		self.assertEqual(day["road_segments"], road["segments"])
+		self.assertTrue(day["road_complete"])
+
 	def test_the_map_is_told_how_often_to_refresh(self):
 		from fieldmate.services import live_map
 

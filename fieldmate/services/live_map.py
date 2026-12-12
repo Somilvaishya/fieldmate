@@ -217,8 +217,12 @@ def _reps_on(user: str | None, field_user: str | None, territory: str | None, on
 	return out
 
 
-def _usable_path(raw) -> list[list]:
-	"""A stored trail as [lat, lon, t] points in time order, coarse and unplaced fixes dropped."""
+def _usable_path(raw, with_accuracy: bool = False) -> list[list]:
+	"""A stored trail as [lat, lon, t] points in time order, coarse and unplaced fixes dropped.
+
+	`with_accuracy` adds each fix's reported accuracy as a fourth element, for road matching,
+	which lets an accurate fix move less than a rough one.
+	"""
 	from fieldmate.services.trail import MAX_ACCURACY_M
 
 	try:
@@ -226,6 +230,7 @@ def _usable_path(raw) -> list[list]:
 	except ValueError:
 		return []
 	return [[flt(p["lat"]), flt(p["lon"]), p.get("t")]
+	        + ([cint(p.get("acc") or 0)] if with_accuracy else [])
 	        for p in sorted(pings, key=lambda p: str(p.get("t") or ""))
 	        if p.get("lat") not in (None, "") and p.get("lon") not in (None, "")
 	        and (p.get("acc") in (None, "") or flt(p["acc"]) <= MAX_ACCURACY_M)]
@@ -316,8 +321,14 @@ def day_of(field_user: str, date=None, user: str | None = None) -> dict:
 	raw = frappe.db.get_value("FieldMate Location Trail",
 	                          {"field_user": field_user, "trail_date": date},
 	                          ["trail", "total_distance_km"], as_dict=True) or {}
-	path = _usable_path(raw.get("trail"))
+	path = _usable_path(raw.get("trail"), with_accuracy=True)
 	segments = segments_of(path)
+	# Along the roads where OSRM can say which ones; None draws the fixes straight, as before.
+	from fieldmate.services import road_snap
+
+	snapped = road_snap.snap(segments) if segments else None
+	path = [p[:3] for p in path]
+	segments = [[p[:3] for p in seg] for seg in segments]
 
 	visits = frappe.get_all(
 		"FieldMate Visit",
@@ -332,6 +343,8 @@ def day_of(field_user: str, date=None, user: str | None = None) -> dict:
 		v["outlet_name"] = shop_names.get(v.outlet, v.outlet)
 	return {"field_user": field_user, "date": str(date), "path": path,
 	        "segments": segments, "visits": visits,
+	        "road_segments": snapped["segments"] if snapped else None,
+	        "road_complete": bool(snapped and snapped["complete"]),
 	        "distance_km": flt(raw.get("total_distance_km"))}
 
 
