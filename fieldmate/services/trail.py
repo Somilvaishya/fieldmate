@@ -244,18 +244,48 @@ def remember_position(field_user: str, pings: list[dict]) -> bool:
 	          and (p.get("acc") in (None, "") or flt(p["acc"]) <= MAX_ACCURACY_M)]
 	if not usable:
 		return False
-	newest = max(usable, key=lambda p: str(p["t"]))
+	usable.sort(key=lambda p: str(p["t"]))
+	newest = usable[-1]
 	seen_on = ping_time_on_site(newest["t"])
-	held = frappe.db.get_value("FieldMate Field User", field_user, "last_location_on")
-	if held and get_datetime(held) >= seen_on:
+	held = frappe.db.get_value("FieldMate Field User", field_user,
+	                           ["last_location_on", "last_latitude", "last_longitude"], as_dict=True) or {}
+	if held.get("last_location_on") and get_datetime(held["last_location_on"]) >= seen_on:
 		return False
-	frappe.db.set_value("FieldMate Field User", field_user, {
+	values = {
 		"last_latitude": flt(newest["lat"]),
 		"last_longitude": flt(newest["lon"]),
 		"last_accuracy_m": cint(newest.get("acc") or 0),
 		"last_location_on": seen_on,
-	}, update_modified=False)
+	}
+	# Which way the rep was going, so the map turns the rider to face the road from the moment
+	# it opens. Read from the newest fix far enough back to be a move rather than GPS jitter; a
+	# rep who has not moved keeps the heading they arrived with.
+	earlier = [(flt(p["lat"]), flt(p["lon"])) for p in usable[:-1]]
+	if held.get("last_latitude") or held.get("last_longitude"):
+		earlier.insert(0, (flt(held["last_latitude"]), flt(held["last_longitude"])))
+	for lat, lon in reversed(earlier):
+		if haversine_km(lat, lon, newest["lat"], newest["lon"]) * 1000 >= HEADING_MIN_M:
+			values["last_heading"] = heading_of(lat, lon, newest["lat"], newest["lon"])
+			break
+	frappe.db.set_value("FieldMate Field User", field_user, values, update_modified=False)
 	return True
+
+
+# A move shorter than this says nothing about direction: two fixes of a phone on a counter.
+HEADING_MIN_M = 10
+
+
+def heading_of(lat1, lon1, lat2, lon2) -> float:
+	"""Compass bearing from the first point to the second, 0 < x <= 360.
+
+	Stored as 360 for due north rather than 0, because a Float column holds "never set" as 0.
+	"""
+	p1, p2 = math.radians(flt(lat1)), math.radians(flt(lat2))
+	dl = math.radians(flt(lon2) - flt(lon1))
+	y = math.sin(dl) * math.cos(p2)
+	x = math.cos(p1) * math.sin(p2) - math.sin(p1) * math.cos(p2) * math.cos(dl)
+	degrees = round((math.degrees(math.atan2(y, x)) + 360) % 360, 1)
+	return degrees or 360.0
 
 
 def ping_time_on_site(t):

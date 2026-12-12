@@ -262,3 +262,52 @@ class TestTheMapGetsTheRoad(FieldUserFixture):
 
 		with _settings(live_map_refresh_seconds=2):
 			self.assertEqual(live_map.live_config()["refresh_seconds"], 5)
+
+
+class TestTheRiderFacesTheRoad(FieldUserFixture):
+	"""The map turns the rider to face the way they were going, as a ride app turns its car."""
+
+	def setUp(self):
+		super().setUp()
+		self.rep = self.make_field_user()
+
+	def tearDown(self):
+		for name in frappe.get_all("FieldMate Location Trail",
+		                           filters={"field_user": self.rep.name}, pluck="name"):
+			frappe.delete_doc("FieldMate Location Trail", name, force=True, ignore_permissions=True)
+		super().tearDown()
+
+	def heading(self):
+		return frappe.db.get_value("FieldMate Field User", self.rep.name, "last_heading")
+
+	def test_compass_bearings(self):
+		self.assertEqual(trail_service.heading_of(28.60, 77.20, 28.61, 77.20), 360.0)  # north, never 0
+		self.assertAlmostEqual(trail_service.heading_of(28.60, 77.20, 28.60, 77.21), 90.0, delta=0.1)
+		self.assertAlmostEqual(trail_service.heading_of(28.61, 77.20, 28.60, 77.20), 180.0, delta=0.1)
+
+	def test_riding_east_is_stored_and_served(self):
+		from fieldmate.services import live_map
+
+		trail_service.append(self.rep.name, [
+			{"t": f"{today()} 06:00:00", "lat": 28.61, "lon": 77.2000, "acc": 8},
+			{"t": f"{today()} 06:00:10", "lat": 28.61, "lon": 77.2008, "acc": 8},
+		])
+		self.assertAlmostEqual(self.heading(), 90.0, delta=0.5)
+		row = live_map.reps(field_user=self.rep.name)[0]
+		self.assertAlmostEqual(row["heading"], 90.0, delta=0.5)
+
+	def test_standing_still_keeps_the_heading_they_arrived_with(self):
+		trail_service.append(self.rep.name, [
+			{"t": f"{today()} 06:00:00", "lat": 28.61, "lon": 77.2000, "acc": 8},
+			{"t": f"{today()} 06:00:10", "lat": 28.6108, "lon": 77.2000, "acc": 8},
+		])
+		trail_service.append(self.rep.name, [
+			{"t": f"{today()} 06:05:00", "lat": 28.61081, "lon": 77.20001, "acc": 8},
+		])
+		self.assertEqual(round(self.heading()), 360)
+
+	def test_a_rep_who_never_moved_has_no_heading(self):
+		from fieldmate.services import live_map
+
+		trail_service.append(self.rep.name, [{"t": f"{today()} 06:00:00", "lat": 28.61, "lon": 77.2, "acc": 8}])
+		self.assertIsNone(live_map.reps(field_user=self.rep.name)[0]["heading"])

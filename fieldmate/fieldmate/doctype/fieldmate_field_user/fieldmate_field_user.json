@@ -41,6 +41,7 @@
   "column_position",
   "last_accuracy_m",
   "last_location_on",
+  "last_heading",
   "notes"
  ],
  "fields": [
@@ -135,11 +136,13 @@
   {"fieldname": "last_accuracy_m", "fieldtype": "Int", "label": "Accuracy (m)", "read_only": 1},
   {"fieldname": "last_location_on", "fieldtype": "Datetime", "label": "Located On", "read_only": 1,
    "description": "The newest usable GPS fix the phone has sent. What the live map shows, so the map never reads a whole day's trail to find one point."},
+  {"fieldname": "last_heading", "fieldtype": "Float", "label": "Heading (°)", "read_only": 1, "precision": "1",
+   "description": "Which way the rep was last moving, as a compass bearing. The live map turns the rider to face this way. Blank until they have moved."},
   {"fieldname": "notes", "fieldtype": "Small Text", "label": "Notes"}
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-10 11:00:00.000000",
+ "modified": "2026-12-12 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "FieldMate",
  "name": "FieldMate Field User",

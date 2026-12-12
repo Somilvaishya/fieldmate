@@ -98,7 +98,8 @@ def reps(user: str | None = None, field_user: str | None = None,
 	rows = frappe.get_all(
 		"FieldMate Field User", filters=filters,
 		fields=["name", "full_name", "designation", "territory", "mobile_no",
-		        "last_latitude", "last_longitude", "last_accuracy_m", "last_location_on"],
+		        "last_latitude", "last_longitude", "last_accuracy_m", "last_location_on",
+		        "last_heading"],
 		limit_page_length=0)
 	if not rows:
 		return []
@@ -143,6 +144,8 @@ def reps(user: str | None = None, field_user: str | None = None,
 			"longitude": flt(r.last_longitude) if has_fix else None,
 			"accuracy_m": cint(r.last_accuracy_m),
 			"located_on": str(r.last_location_on) if r.last_location_on else None,
+			# 0 is a Float never written, not north; `trail.heading_of` stores north as 360.
+			"heading": flt(r.last_heading) % 360 if flt(r.last_heading) else None,
 			"day_open": r.name in open_days,
 			"day_started": str(days[r.name].start_time) if days.get(r.name) and days[r.name].start_time else None,
 			"beat": days[r.name].planned_beat if days.get(r.name) else None,

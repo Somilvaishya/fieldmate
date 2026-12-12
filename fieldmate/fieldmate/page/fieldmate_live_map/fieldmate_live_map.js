@@ -20,6 +20,9 @@ const DAY_REFRESH_MS = 15 * 1000;
 // Longest a marker takes to glide to its new place. Beyond this distance it simply jumps.
 const GLIDE_MAX_MS = 4000;
 const GLIDE_MAX_M = 3000;
+// The rider marker: a 40 px square centred on the fix, the name hanging below it.
+const RIDER_SIZE = [40, 40];
+const RIDER_ANCHOR = [20, 20];
 const CLUSTER_PX = 56;
 const CLUSTER_BELOW_ZOOM = 16;
 
@@ -67,19 +70,30 @@ function esc(text) {
 	return frappe.utils.escape_html(text == null ? '' : String(text));
 }
 
-// The rep: the delivery-rider picture (same one the phone's route map uses) in a white badge
-// ringed in the colour of what they are doing, their first name underneath.
-const RIDER_PICTURE = '/assets/fieldmate/images/rep-rider.gif';
+// The rep: a rider on a scooter seen from above, the way Ola, Uber and Rapido draw their vehicles,
+// so it can be turned to face the road it is on. (The phone's route-map picture is a side view on
+// a white square; turned to face west it would ride upside down.) No badge around it - just the
+// rider, over a ring in the colour of what they are doing that pulses while they move.
+const RIDER_SVG = `<svg viewBox="0 0 24 40" width="20" height="33" aria-hidden="true">
+	<ellipse cx="12.6" cy="21" rx="8" ry="17" fill="rgba(15,23,42,.18)"/>
+	<rect x="10.4" y="0.8" width="3.2" height="8" rx="1.6" fill="#1F2937"/>
+	<rect x="10.4" y="31" width="3.2" height="8" rx="1.6" fill="#1F2937"/>
+	<path d="M8.6 7.5h6.8l1.2 6v17.5a3.6 3.6 0 0 1-3.6 3.6h-2a3.6 3.6 0 0 1-3.6-3.6V13.5z" fill="#EA580C"/>
+	<path d="M3.5 9.6h17" stroke="#1F2937" stroke-width="1.8" stroke-linecap="round"/>
+	<rect x="6.6" y="24.5" width="10.8" height="9.5" rx="1.6" fill="#FBBF24" stroke="#B45309" stroke-width="0.9"/>
+	<path d="M6.6 29.2h10.8" stroke="#B45309" stroke-width="0.7"/>
+	<ellipse cx="12" cy="18.5" rx="6.6" ry="4.2" fill="#F97316"/>
+	<path d="M6.2 17.6 4.2 11.2M17.8 17.6l2-6.4" stroke="#F97316" stroke-width="2" stroke-linecap="round"/>
+	<circle cx="12" cy="16.6" r="3.7" fill="#FB923C" stroke="#C2410C" stroke-width="0.8"/>
+	<path d="M9.4 14.6a3.7 3.7 0 0 1 5.2 0" stroke="#1E293B" stroke-width="1.3" fill="none" stroke-linecap="round"/>
+</svg>`;
 
-// Moving reps get a pulse and an arrow pointing the way they are heading, as a rider app shows.
 function rider_html(rep, s, selected, heading) {
 	const first = (rep.full_name || '').split(' ')[0];
 	const moving = rep.status === 'active';
-	return `<div class="fml-rider ${selected ? 'is-selected' : ''} ${moving ? 'is-moving' : ''}">
-		<div class="fml-rider-badge" style="border-color:${s.colour}">
-			<i class="fml-heading ${heading == null ? 'is-unknown' : ''}" style="--hc:${s.colour};transform:rotate(${heading || 0}deg)"></i>
-			<img src="${RIDER_PICTURE}" alt="" width="34" height="34" draggable="false">
-		</div>
+	return `<div class="fml-rider ${selected ? 'is-selected' : ''} ${moving ? 'is-moving' : ''}" style="--sc:${s.colour}">
+		<span class="fml-rider-halo"></span>
+		<div class="fml-rider-body" style="transform:rotate(${heading || 0}deg)">${RIDER_SVG}</div>
 		<span class="fml-rider-name">${esc(first)}</span>
 	</div>`;
 }
@@ -463,18 +477,20 @@ frappe.pages['fieldmate-live-map'].on_page_load = function (wrapper) {
 			const key = `${rep.status}|${on}|${rep.full_name}`;
 			let m = markers.get(rep.name);
 			if (!m) {
-				m = { marker: null, key, target: [rep.latitude, rep.longitude], heading: null, anim: null };
+				m = { marker: null, key, target: [rep.latitude, rep.longitude], heading: rep.heading, anim: null };
 				m.marker = L.marker(m.target, {
-					icon: L.divIcon({ className: 'fml-icon', html: rider_html(rep, s, on, null),
-						iconSize: [72, 70], iconAnchor: [36, 25] }),
+					icon: L.divIcon({ className: 'fml-icon', html: rider_html(rep, s, on, m.heading),
+						iconSize: RIDER_SIZE, iconAnchor: RIDER_ANCHOR }),
 				}).on('click', () => select(rep.name)).addTo(rep_layer);
 				m.marker.bindTooltip('', { direction: 'top', offset: [0, -20] });
 				markers.set(rep.name, m);
 			} else if (m.key !== key) {
 				m.key = key;
 				m.marker.setIcon(L.divIcon({ className: 'fml-icon', html: rider_html(rep, s, on, m.heading),
-					iconSize: [72, 70], iconAnchor: [36, 25] }));
+					iconSize: RIDER_SIZE, iconAnchor: RIDER_ANCHOR }));
 			}
+			// The server's last heading, until the marker has moved on this screen and knows better.
+			if (m.heading == null && rep.heading != null) set_heading(m, rep.heading);
 			m.marker.setZIndexOffset(on ? 2000 : 1000);
 			m.marker.setTooltipContent(`<b>${esc(rep.full_name)}</b><br>${s.label} · ${esc(seen(rep.located_on))}`);
 			glide(m, [[rep.latitude, rep.longitude]]);
@@ -505,8 +521,8 @@ frappe.pages['fieldmate-live-map'].on_page_load = function (wrapper) {
 		if (!legs.length) return;
 		const total = legs.reduce((t, l) => t + l.d, 0);
 		const moved = legs.filter((l) => l.d > 8);
-		if (moved.length) set_heading(m, bearing(moved[moved.length - 1].from, moved[moved.length - 1].to));
 		if (is_past() || document.visibilityState !== 'visible' || total > GLIDE_MAX_M) {
+			if (moved.length) set_heading(m, bearing(moved[moved.length - 1].from, moved[moved.length - 1].to));
 			m.marker.setLatLng(last);
 			return;
 		}
@@ -518,6 +534,11 @@ frappe.pages['fieldmate-live-map'].on_page_load = function (wrapper) {
 			let left = along * total;
 			for (const leg of legs) {
 				if (left <= leg.d || leg === legs[legs.length - 1]) {
+					// Turn to face each leg as the rider starts along it, as a ride app's car does.
+					if (leg !== m.leg) {
+						m.leg = leg;
+						if (leg.d > 3) set_heading(m, bearing(leg.from, leg.to));
+					}
 					const k = Math.min(1, left / leg.d);
 					m.marker.setLatLng([leg.from[0] + (leg.to[0] - leg.from[0]) * k,
 						leg.from[1] + (leg.to[1] - leg.from[1]) * k]);
@@ -530,14 +551,15 @@ frappe.pages['fieldmate-live-map'].on_page_load = function (wrapper) {
 		m.anim = requestAnimationFrame(step);
 	}
 
+	// Turned the short way round: from 350° to 10° is twenty degrees clockwise, not a full spin
+	// back through south. The angle is kept unwrapped so the CSS transition takes that path.
 	function set_heading(m, degrees) {
-		m.heading = degrees;
+		const was = m.heading == null ? degrees : m.heading;
+		const delta = ((degrees - was) % 360 + 540) % 360 - 180;
+		m.heading = was + delta;
 		const el = m.marker.getElement && m.marker.getElement();
-		const arrow = el && el.querySelector('.fml-heading');
-		if (arrow) {
-			arrow.style.transform = `rotate(${degrees}deg)`;
-			arrow.classList.remove('is-unknown');
-		}
+		const body = el && el.querySelector('.fml-rider-body');
+		if (body) body.style.transform = `rotate(${m.heading}deg)`;
 	}
 
 	function fit_reps(force) {
@@ -932,21 +954,20 @@ $(`<style>
 .fml-empty p { font-size: 12px; color: var(--muted); margin: 0; max-width: 280px; }
 .fml-nomatch { padding: 32px 0; text-align: center; font-size: 12px; color: var(--muted); }
 .fml-icon { background: none; border: 0; }
-.fml-rider { display: flex; flex-direction: column; align-items: center; gap: 2px; transition: transform 120ms; }
-.fml-rider:hover { transform: scale(1.05); }
-.fml-rider.is-selected { transform: scale(1.12); }
-.fml-rider-badge { width: 46px; height: 46px; border-radius: 50%; background: #fff; border: 3px solid;
-	display: grid; place-items: center; box-shadow: 0 4px 12px rgba(15,23,42,.18); }
-.fml-rider-badge { position: relative; }
-.fml-rider-badge img { width: 34px; height: 34px; display: block; position: relative; }
-.fml-rider.is-moving .fml-rider-badge { animation: fml-ping 1.8s ease-out infinite; }
-@keyframes fml-ping { 0% { box-shadow: 0 0 0 0 rgba(22,163,74,.45); } 70% { box-shadow: 0 0 0 14px rgba(22,163,74,0); } 100% { box-shadow: 0 0 0 0 rgba(22,163,74,0); } }
-.fml-heading { position: absolute; inset: -12px; pointer-events: none; display: none; transition: transform 400ms ease; }
-.fml-heading::before { content: ''; position: absolute; left: 50%; top: 0; margin-left: -6px;
-	border-left: 6px solid transparent; border-right: 6px solid transparent; border-bottom: 9px solid var(--hc); }
-.fml-rider.is-moving .fml-heading:not(.is-unknown) { display: block; }
-.fml-rider-name { padding: 1px 6px; border-radius: 999px; background: #fff; border: 1px solid #E2E8F0;
-	box-shadow: 0 1px 2px rgba(15,23,42,.08); font-size: 11px; font-weight: 600; color: #0F172A; white-space: nowrap; }
+.fml-rider { position: relative; width: 40px; height: 40px; display: grid; place-items: center; }
+.fml-rider-halo { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px;
+	border-radius: 50%; background: var(--sc); opacity: .28; }
+.fml-rider.is-moving .fml-rider-halo { opacity: .55; animation: fml-ping 1.6s ease-out infinite; }
+@keyframes fml-ping { 0% { transform: scale(.7); opacity: .6; } 80%, 100% { transform: scale(2.1); opacity: 0; } }
+.fml-rider-body { position: relative; width: 20px; height: 33px; transition: transform 450ms ease; transform-origin: 50% 50%;
+	filter: drop-shadow(0 1px 1.5px rgba(15,23,42,.35)); }
+.fml-rider-body svg { display: block; }
+.fml-rider:hover .fml-rider-body, .fml-rider.is-selected .fml-rider-body { width: 24px; height: 40px; }
+.fml-rider.is-selected .fml-rider-body svg, .fml-rider:hover .fml-rider-body svg { width: 24px; height: 40px; }
+.fml-rider-name { position: absolute; top: 100%; left: 50%; transform: translate(-50%, -4px); padding: 0 5px; border-radius: 999px;
+	background: rgba(255,255,255,.92); box-shadow: 0 1px 2px rgba(15,23,42,.15); font-size: 10px; font-weight: 600;
+	color: #0F172A; white-space: nowrap; line-height: 15px; pointer-events: none; }
+.fml-rider.is-selected .fml-rider-name { background: var(--sc); color: #fff; }
 .fml-shop-pin { transition: transform 120ms; transform-origin: bottom center; }
 .fml-shop-pin:hover { transform: scale(1.1); }
 .fml-shop-pin.is-selected { transform: scale(1.25); }
