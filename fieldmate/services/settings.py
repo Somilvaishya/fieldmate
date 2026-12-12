@@ -59,6 +59,17 @@ DEFAULTS = {
 	"auto_close_day_after_hours": 14,
 	"track_gps_trail": 1,
 	"gps_ping_interval_seconds": 90,
+	# Live tracking - see `tracking_settings`.
+	"live_tracking": 1,
+	"live_fix_seconds": 10,
+	"live_fix_metres": 25,
+	"live_upload_seconds": 15,
+	"keep_screen_on_while_moving": 1,
+	"pause_location_uploads": 0,
+	"live_map_refresh_seconds": 10,
+	"live_map_push": 1,
+	"snap_trail_to_roads": 1,
+	"road_snap_server": "https://router.project-osrm.org",
 	"block_order_on_credit_breach": 1,
 	"allow_credit_override": 1,
 	"sync_batch_size": 50,
@@ -150,9 +161,42 @@ def client_settings() -> dict:
 		"require_visit_selfie": bool(cint(s["require_visit_selfie"])),
 		"track_gps_trail": bool(cint(s["track_gps_trail"])),
 		"gps_ping_interval_seconds": cint(s["gps_ping_interval_seconds"]),
+		**tracking_settings(),
 		"sync_batch_size": cint(s["sync_batch_size"]),
 		"sync_max_retries": cint(s["sync_max_retries"]),
 		"photo_max_kb": cint(s["photo_max_kb"]),
 		"photo_max_dimension_px": cint(s["photo_max_dimension_px"]),
 		"support_contact": s.get("support_contact"),
 	}
+
+
+# Bounds re-applied on the way out, not only when the form is saved. A value that never went
+# through the form - an old site, a patch, a hand edit in the database - must not reach a
+# phone as a zero, and a zero fix gap would be a fix on every GPS callback.
+_TRACKING_BOUNDS = {
+	"live_fix_seconds": (5, 120),
+	"live_fix_metres": (10, 500),
+	"live_upload_seconds": (10, 600),
+}
+
+
+def tracking_settings() -> dict:
+	"""What a phone needs to decide how often to record and send its position.
+
+	Sent with bootstrap **and with every answer to a trail upload**, so a change made in
+	FieldMate Settings reaches every phone that is out riding within one upload - no reload, no
+	app update. That is what makes these numbers a control rather than a configuration: when the
+	server is struggling, raising `live_upload_seconds` or ticking `pause_location_uploads`
+	takes effect across the field in seconds.
+	"""
+	s = get()
+	out = {
+		"track_gps_trail": bool(cint(s["track_gps_trail"])),
+		"gps_ping_interval_seconds": cint(s["gps_ping_interval_seconds"]) or 90,
+		"live_tracking": bool(cint(s["live_tracking"])),
+		"keep_screen_on_while_moving": bool(cint(s["keep_screen_on_while_moving"])),
+		"pause_location_uploads": bool(cint(s["pause_location_uploads"])),
+	}
+	for key, (low, high) in _TRACKING_BOUNDS.items():
+		out[key] = min(high, max(low, cint(s.get(key)) or DEFAULTS[key]))
+	return out

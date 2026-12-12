@@ -1,7 +1,7 @@
-/** Map markers: the rep as a rider picture, a numbered pin for each shop, a dark pin on the next stop.
+/** Map markers: the rep as a rider seen from above, a numbered pin for each shop, a dark pin on the next stop.
  *
- * The pins are inline SVG so a colour is a parameter instead of another asset. The rider is a
- * picture, bundled by Vite and precached by the service worker, so it still shows with no signal.
+ * All inline SVG, so a colour is a parameter instead of another asset, and everything still shows
+ * with no signal.
  */
 
 // The route-map design (Stitch, "Field Force High-Performance UI"): emerald for done, amber for
@@ -24,11 +24,51 @@ export function shopSvg(colour, label = '') {
   </svg>`
 }
 
-/** The rep: the delivery-rider picture in a white disc on a soft blue halo. The picture faces
- * right; `facingLeft` mirrors it so the rider points the way the rep is riding. */
-export function riderBadgeHtml(src, facingLeft = false) {
-  return `<div class="fm-rider${facingLeft ? ' left' : ''}">` +
-    `<span class="fm-rider-disc"><img src="${src}" alt="" width="44" height="44" draggable="false"></span></div>`
+/** The rep: a rider on a scooter seen from above, as Ola, Uber and Rapido draw their vehicles,
+ * over a pulsing blue halo. Seen from above so it can be turned to any heading - the old side-view
+ * picture could only be mirrored, and turned to face north it rode up a wall. The same drawing
+ * as the manager's Live Map, so the rep and the manager see the same rider.
+ * `heading` is a compass bearing; 0 faces north. */
+export const RIDER_SVG = `<svg viewBox="0 0 24 40" width="22" height="37" aria-hidden="true">
+  <ellipse cx="12.6" cy="21" rx="8" ry="17" fill="rgba(15,23,42,.18)"/>
+  <rect x="10.4" y="0.8" width="3.2" height="8" rx="1.6" fill="#1F2937"/>
+  <rect x="10.4" y="31" width="3.2" height="8" rx="1.6" fill="#1F2937"/>
+  <path d="M8.6 7.5h6.8l1.2 6v17.5a3.6 3.6 0 0 1-3.6 3.6h-2a3.6 3.6 0 0 1-3.6-3.6V13.5z" fill="#EA580C"/>
+  <path d="M3.5 9.6h17" stroke="#1F2937" stroke-width="1.8" stroke-linecap="round"/>
+  <rect x="6.6" y="24.5" width="10.8" height="9.5" rx="1.6" fill="#FBBF24" stroke="#B45309" stroke-width="0.9"/>
+  <path d="M6.6 29.2h10.8" stroke="#B45309" stroke-width="0.7"/>
+  <ellipse cx="12" cy="18.5" rx="6.6" ry="4.2" fill="#F97316"/>
+  <path d="M6.2 17.6 4.2 11.2M17.8 17.6l2-6.4" stroke="#F97316" stroke-width="2" stroke-linecap="round"/>
+  <circle cx="12" cy="16.6" r="3.7" fill="#FB923C" stroke="#C2410C" stroke-width="0.8"/>
+  <path d="M9.4 14.6a3.7 3.7 0 0 1 5.2 0" stroke="#1E293B" stroke-width="1.3" fill="none" stroke-linecap="round"/>
+</svg>`
+
+export function riderHtml(heading = 0) {
+  return '<div class="fm-rider"><span class="fm-rider-halo"></span>' +
+    `<div class="fm-rider-body" style="transform:rotate(${Number(heading) || 0}deg)">${RIDER_SVG}</div></div>`
+}
+
+/** Compass bearing from one fix to the next, or `previous` when the move is too small to say -
+ * a phone standing still wanders a few metres, and the rider must not spin on the spot. */
+export function headingBetween(from, to, previous = null, minMetres = 8) {
+  if (!from || !to) return previous
+  const rad = (d) => (d * Math.PI) / 180
+  const dLat = rad(to.latitude - from.latitude)
+  const dLon = rad(to.longitude - from.longitude)
+  const h = Math.sin(dLat / 2) ** 2 +
+    Math.cos(rad(from.latitude)) * Math.cos(rad(to.latitude)) * Math.sin(dLon / 2) ** 2
+  if (2 * 6371000 * Math.asin(Math.sqrt(h)) < minMetres) return previous
+  const y = Math.sin(dLon) * Math.cos(rad(to.latitude))
+  const x = Math.cos(rad(from.latitude)) * Math.sin(rad(to.latitude)) -
+    Math.sin(rad(from.latitude)) * Math.cos(rad(to.latitude)) * Math.cos(dLon)
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360
+}
+
+/** The way to turn from one angle to another the short way round: 350 -> 10 is +20, not -340.
+ * Returns the new unwrapped angle, so a CSS transition takes the short path too. */
+export function turnTowards(current, target) {
+  if (current == null) return target
+  return current + ((((target - current) % 360) + 540) % 360 - 180)
 }
 
 /** What state a shop on today's route is in, for its colour. */
@@ -51,11 +91,3 @@ export function destinationSvg(colour = '#131b2e') {
   </svg>`
 }
 
-/** Whether a move from one fix to the next goes west, so the rider should face left.
- * Keeps the last answer when the move is too small to tell (GPS jitter at a standstill). */
-export function facesLeft(from, to, previous = false) {
-  if (!from || !to) return previous
-  const dLng = to.longitude - from.longitude
-  if (Math.abs(dLng) < 0.00005) return previous
-  return dLng < 0
-}

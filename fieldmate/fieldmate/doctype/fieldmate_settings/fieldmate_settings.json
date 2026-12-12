@@ -33,6 +33,18 @@
   "auto_close_day_after_hours",
   "track_gps_trail",
   "gps_ping_interval_seconds",
+  "section_live_tracking",
+  "live_tracking",
+  "live_fix_seconds",
+  "live_fix_metres",
+  "live_upload_seconds",
+  "keep_screen_on_while_moving",
+  "column_live_tracking",
+  "pause_location_uploads",
+  "live_map_refresh_seconds",
+  "live_map_push",
+  "snap_trail_to_roads",
+  "road_snap_server",
   "tab_money",
   "section_credit",
   "block_order_on_credit_breach",
@@ -171,6 +183,93 @@
    "default": "90",
    "depends_on": "track_gps_trail",
    "description": "Lower values drain the battery. Budget is under 20% over a nine hour day."
+  },
+  {
+   "fieldname": "section_live_tracking",
+   "fieldtype": "Section Break",
+   "label": "Live Tracking",
+   "depends_on": "track_gps_trail",
+   "collapsible": 1,
+   "description": "How the rep's movement reaches the Live Map, the way a delivery app follows its rider. While the rep is moving the phone records a fix every few seconds; standing in a shop it falls back to the GPS Ping Interval above. Every number here reaches the phones on their next upload - no app update or reload needed - so this is also where the load on the server is turned down."
+  },
+  {
+   "fieldname": "live_tracking",
+   "fieldtype": "Check",
+   "label": "Track Live While Moving",
+   "default": "1",
+   "description": "Off: one fix per GPS Ping Interval and an upload every five minutes, as before. On: frequent fixes while moving, so the trail follows the roads and turns."
+  },
+  {
+   "fieldname": "live_fix_seconds",
+   "fieldtype": "Int",
+   "label": "Moving: Fix No More Often Than (s)",
+   "default": "10",
+   "depends_on": "live_tracking",
+   "description": "The shortest gap between two recorded fixes while moving. 10 s on a bike is a point every 80 m or so. Lower draws a finer line and costs more battery and server space. 5 to 120."
+  },
+  {
+   "fieldname": "live_fix_metres",
+   "fieldtype": "Int",
+   "label": "Moving: Fix After Moving (m)",
+   "default": "25",
+   "depends_on": "live_tracking",
+   "description": "A fix is recorded once the rep has moved this far. A rep standing still records nothing extra. 10 to 500."
+  },
+  {
+   "fieldname": "live_upload_seconds",
+   "fieldtype": "Int",
+   "label": "Moving: Send To Server Every (s)",
+   "default": "15",
+   "depends_on": "live_tracking",
+   "description": "How often a moving phone sends what it recorded. This is the main lever on server load: raise it to 60-300 when the server is busy - nothing is lost, the phone sends the same fixes in bigger batches. 10 to 600."
+  },
+  {
+   "fieldname": "keep_screen_on_while_moving",
+   "fieldtype": "Check",
+   "label": "Keep Screen On While Moving",
+   "default": "1",
+   "depends_on": "live_tracking",
+   "description": "A phone app in the browser stops reporting when the screen locks. With this on, the screen stays awake while the rep is moving with FieldMate open, and is allowed to sleep again once they stop."
+  },
+  {
+   "fieldname": "column_live_tracking",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "pause_location_uploads",
+   "fieldtype": "Check",
+   "label": "Pause Location Uploads (Emergency)",
+   "default": "0",
+   "description": "For an overloaded or failing server. Phones keep recording but hold their fixes and try again every five minutes; the server answers them at once and saves nothing. Untick it and the held fixes arrive on their own. The Live Map stops moving while this is on."
+  },
+  {
+   "fieldname": "live_map_refresh_seconds",
+   "fieldtype": "Int",
+   "label": "Live Map Refresh (s)",
+   "default": "10",
+   "description": "How often an open Live Map asks the server for the team's positions. 5 to 300."
+  },
+  {
+   "fieldname": "live_map_push",
+   "fieldtype": "Check",
+   "label": "Push Positions To The Live Map Instantly",
+   "default": "1",
+   "description": "New fixes are sent to managers who have the Live Map open the moment they arrive, so the rider moves without waiting for the next refresh. Only managers looking at the map are sent anything, and only about their own team."
+  },
+  {
+   "fieldname": "snap_trail_to_roads",
+   "fieldtype": "Check",
+   "label": "Draw The Trail Along Roads",
+   "default": "1",
+   "description": "Fits the recorded fixes onto the road map so the Live Map shows the streets taken rather than straight lines between points. Display only: distance and travel claims are still measured from the fixes themselves. If the road server is slow or down the map falls back to straight lines on its own."
+  },
+  {
+   "fieldname": "road_snap_server",
+   "fieldtype": "Data",
+   "label": "Road Matching Server",
+   "default": "https://router.project-osrm.org",
+   "depends_on": "snap_trail_to_roads",
+   "description": "An OSRM server. The default is the free public one, fine for a pilot; for a large team run your own OSRM and put its address here."
   },
 
   {"fieldname": "tab_money", "fieldtype": "Tab Break", "label": "Money",

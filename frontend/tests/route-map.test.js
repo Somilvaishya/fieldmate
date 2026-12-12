@@ -61,7 +61,7 @@ describe('marker svg', () => {
 })
 
 import { roadRoute, straightRoute, etaParts, midpoint, needsReroute } from '../src/lib/routing'
-import { destinationSvg, facesLeft } from '../src/lib/mapIcons'
+import { destinationSvg, headingBetween, turnTowards } from '../src/lib/mapIcons'
 
 const from = { latitude: 28.6, longitude: 77.2 }
 const to = { latitude: 28.61, longitude: 77.2 }
@@ -125,14 +125,22 @@ describe('rider and destination markers', () => {
   })
 
   it('turns the rider with the direction of travel, ignoring jitter', () => {
-    expect(facesLeft(from, { latitude: 28.6, longitude: 77.199 })).toBe(true)
-    expect(facesLeft(from, { latitude: 28.6, longitude: 77.201 }, true)).toBe(false)
-    expect(facesLeft(from, { latitude: 28.6, longitude: 77.20001 }, true)).toBe(true)
-    expect(facesLeft(null, from, true)).toBe(true)
+    expect(Math.round(headingBetween(from, { latitude: 28.6, longitude: 77.199 }))).toBe(270)
+    expect(Math.round(headingBetween(from, { latitude: 28.6, longitude: 77.201 }, 270))).toBe(90)
+    expect(Math.round(headingBetween(from, { latitude: 28.601, longitude: 77.2 }))).toBe(0)
+    // A couple of metres at a standstill: keep facing the way they came.
+    expect(headingBetween(from, { latitude: 28.6, longitude: 77.20001 }, 123)).toBe(123)
+    expect(headingBetween(null, from, 45)).toBe(45)
+  })
+
+  it('turns the short way round', () => {
+    expect(turnTowards(350, 10)).toBe(370)
+    expect(turnTowards(10, 350)).toBe(-10)
+    expect(turnTowards(null, 90)).toBe(90)
   })
 })
 
-import { shopSvg as pinSvg, riderBadgeHtml } from '../src/lib/mapIcons'
+import { shopSvg as pinSvg, riderHtml } from '../src/lib/mapIcons'
 
 describe('route map design markers', () => {
   it('writes the route number in white on the coloured pin', () => {
@@ -141,9 +149,10 @@ describe('route map design markers', () => {
     expect(svg).toMatch(/fill="#fff"[^>]*>3<\/text>/)
   })
 
-  it('shows the rider picture, mirrored only when riding left', () => {
-    expect(riderBadgeHtml('/r.png')).toContain('src="/r.png"')
-    expect(riderBadgeHtml('/r.png', false)).not.toContain('fm-rider left')
-    expect(riderBadgeHtml('/r.png', true)).toContain('fm-rider left')
+  it('draws the rider from above, turned to its heading, with no picture background', () => {
+    const html = riderHtml(135)
+    expect(html).toContain('rotate(135deg)')
+    expect(html).toContain('<svg')
+    expect(html).not.toContain('<img')
   })
 })
