@@ -84,6 +84,10 @@ def reps(user: str | None = None, field_user: str | None = None,
 		on = getdate(today())
 	if on < getdate(today()):
 		return _reps_on(user, field_user, territory, on)
+	# This screen is watching now: new fixes for its team are pushed to it as they arrive.
+	from fieldmate.services import live_push
+
+	live_push.note_viewer(user)
 	people = _people(user, field_user, territory)
 	filters = {"status": "Active"}
 	if people is not None:
@@ -94,7 +98,8 @@ def reps(user: str | None = None, field_user: str | None = None,
 	rows = frappe.get_all(
 		"FieldMate Field User", filters=filters,
 		fields=["name", "full_name", "designation", "territory", "mobile_no",
-		        "last_latitude", "last_longitude", "last_accuracy_m", "last_location_on"],
+		        "last_latitude", "last_longitude", "last_accuracy_m", "last_location_on",
+		        "last_heading"],
 		limit_page_length=0)
 	if not rows:
 		return []
@@ -139,6 +144,8 @@ def reps(user: str | None = None, field_user: str | None = None,
 			"longitude": flt(r.last_longitude) if has_fix else None,
 			"accuracy_m": cint(r.last_accuracy_m),
 			"located_on": str(r.last_location_on) if r.last_location_on else None,
+			# 0 is a Float never written, not north; `trail.heading_of` stores north as 360.
+			"heading": flt(r.last_heading) % 360 if flt(r.last_heading) else None,
 			"day_open": r.name in open_days,
 			"day_started": str(days[r.name].start_time) if days.get(r.name) and days[r.name].start_time else None,
 			"beat": days[r.name].planned_beat if days.get(r.name) else None,
@@ -213,8 +220,12 @@ def _reps_on(user: str | None, field_user: str | None, territory: str | None, on
 	return out
 
 
-def _usable_path(raw) -> list[list]:
-	"""A stored trail as [lat, lon, t] points in time order, coarse and unplaced fixes dropped."""
+def _usable_path(raw, with_accuracy: bool = False) -> list[list]:
+	"""A stored trail as [lat, lon, t] points in time order, coarse and unplaced fixes dropped.
+
+	`with_accuracy` adds each fix's reported accuracy as a fourth element, for road matching,
+	which lets an accurate fix move less than a rough one.
+	"""
 	from fieldmate.services.trail import MAX_ACCURACY_M
 
 	try:
@@ -222,6 +233,7 @@ def _usable_path(raw) -> list[list]:
 	except ValueError:
 		return []
 	return [[flt(p["lat"]), flt(p["lon"]), p.get("t")]
+	        + ([cint(p.get("acc") or 0)] if with_accuracy else [])
 	        for p in sorted(pings, key=lambda p: str(p.get("t") or ""))
 	        if p.get("lat") not in (None, "") and p.get("lon") not in (None, "")
 	        and (p.get("acc") in (None, "") or flt(p["acc"]) <= MAX_ACCURACY_M)]
@@ -312,7 +324,14 @@ def day_of(field_user: str, date=None, user: str | None = None) -> dict:
 	raw = frappe.db.get_value("FieldMate Location Trail",
 	                          {"field_user": field_user, "trail_date": date},
 	                          ["trail", "total_distance_km"], as_dict=True) or {}
-	path = _usable_path(raw.get("trail"))
+	path = _usable_path(raw.get("trail"), with_accuracy=True)
+	segments = segments_of(path)
+	# Along the roads where OSRM can say which ones; None draws the fixes straight, as before.
+	from fieldmate.services import road_snap
+
+	snapped = road_snap.snap(segments) if segments else None
+	path = [p[:3] for p in path]
+	segments = [[p[:3] for p in seg] for seg in segments]
 
 	visits = frappe.get_all(
 		"FieldMate Visit",
@@ -326,8 +345,22 @@ def day_of(field_user: str, date=None, user: str | None = None) -> dict:
 	for v in visits:
 		v["outlet_name"] = shop_names.get(v.outlet, v.outlet)
 	return {"field_user": field_user, "date": str(date), "path": path,
-	        "segments": segments_of(path), "visits": visits,
+	        "segments": segments, "visits": visits,
+	        "road_segments": snapped["segments"] if snapped else None,
+	        "road_complete": bool(snapped and snapped["complete"]),
 	        "distance_km": flt(raw.get("total_distance_km"))}
+
+
+def live_config() -> dict:
+	"""How the open Live Map should behave, from FieldMate Settings."""
+	from fieldmate.services import settings as settings_service
+
+	s = settings_service.get()
+	return {
+		"refresh_seconds": min(300, max(5, cint(s.get("live_map_refresh_seconds")) or 10)),
+		"push": bool(cint(s.get("live_map_push"))),
+		"uploads_paused": bool(cint(s.get("pause_location_uploads"))),
+	}
 
 
 def filter_options(user: str | None = None) -> dict:
@@ -351,6 +384,7 @@ def filter_options(user: str | None = None) -> dict:
 	channels = frappe.get_all("FieldMate Outlet Channel", pluck="name", order_by="name asc",
 	                          limit_page_length=0)
 	return {
+		"live": live_config(),
 		"reps": [{"name": p.name, "full_name": p.full_name or p.name} for p in people],
 		"beats": beats,
 		"territories": territories,

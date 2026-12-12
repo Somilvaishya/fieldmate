@@ -8,6 +8,12 @@ BOUNDS = {
 	"default_geo_fence_radius_m": (10, 5000),
 	"min_visit_duration_minutes": (0, 120),
 	"gps_ping_interval_seconds": (30, 900),
+	# Live tracking. A 5 second floor on fixes and 10 on uploads: below that the server takes a
+	# request per rep every few seconds for a line nobody can tell apart from the 10 s one.
+	"live_fix_seconds": (5, 120),
+	"live_fix_metres": (10, 500),
+	"live_upload_seconds": (10, 600),
+	"live_map_refresh_seconds": (5, 300),
 	"auto_close_day_after_hours": (1, 24),
 	"sync_batch_size": (1, 500),
 	"sync_max_retries": (1, 20),

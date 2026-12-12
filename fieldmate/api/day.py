@@ -71,6 +71,10 @@ def end(device_uuid: str | None = None, _device=None, **kwargs):
 		raise FieldMateError(Err.VALIDATION_FAILED, readable(e)) from e
 
 
+# How long a phone waits before asking again while uploads are paused in FieldMate Settings.
+PAUSED_RETRY_S = 300
+
+
 @frappe.whitelist(methods=["POST"])
 @endpoint(require_device=True)
 def trail_upload(device_uuid: str | None = None, pings: str | None = None,
@@ -79,7 +83,17 @@ def trail_upload(device_uuid: str | None = None, pings: str | None = None,
 
 	Batched rather than per-ping: a phone uploading every 90 seconds would cost more battery in
 	radio wake-ups than the pings themselves.
+
+	Every answer carries the current tracking settings, so a change in FieldMate Settings reaches
+	each phone on its next upload. With uploads paused, the answer comes back before anything is
+	parsed or read from the database: the phone keeps its fixes and asks again later.
 	"""
+	from fieldmate.services import settings as settings_service
+
+	tracking = settings_service.tracking_settings()
+	if tracking["pause_location_uploads"]:
+		return ok({"held": True, "retry_after_s": PAUSED_RETRY_S, "tracking": tracking})
+
 	parsed = parse_json(pings, "pings") or []
 	if not isinstance(parsed, list):
 		raise FieldMateError(Err.BAD_REQUEST, "pings must be a list.")
@@ -88,12 +102,13 @@ def trail_upload(device_uuid: str | None = None, pings: str | None = None,
 
 	field_user = _me()
 	open_day = day_service.current(field_user)
-	return ok(trail_service.append(
+	result = trail_service.append(
 		field_user=field_user,
 		pings=parsed,
 		day=open_day["day"] if open_day else None,
 		device_id=_device.name,
-	))
+	)
+	return ok({**result, "tracking": tracking})
 
 
 # --------------------------------------------------------------------------------------

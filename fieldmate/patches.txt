@@ -37,3 +37,5 @@ fieldmate.patches.send_depots_to_their_portal
 # A ping is filed on the day it was taken, not the day it arrived. Moves the ones already
 # misfiled, so last night's position stops heading today's trail and its distance.
 fieldmate.patches.trail_pings_on_their_own_day
+# Live tracking settings get a stored value, so an absent row never reads as "off" or as 0.
+fieldmate.patches.live_tracking_defaults

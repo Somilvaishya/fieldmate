@@ -15,8 +15,7 @@ import { api } from '../api/client'
 import { getMeta, setMeta } from '../db'
 import * as visitStore from '../stores/visit'
 import { nextStop, metresBetween } from '../lib/nearby'
-import riderPicture from '../assets/rep-rider.gif'
-import { riderBadgeHtml, destinationSvg, shopSvg, shopState, facesLeft, SHOP_COLOURS } from '../lib/mapIcons'
+import { riderHtml, destinationSvg, shopSvg, shopState, headingBetween, turnTowards, SHOP_COLOURS } from '../lib/mapIcons'
 import { roadRoute, straightRoute, etaParts, midpoint, needsReroute } from '../lib/routing'
 import Icon from '../components/Icon.vue'
 import { t } from '../lib/i18n'
@@ -50,7 +49,8 @@ let routeLayer = null
 let rider = null
 let watchId = null
 let fitted = false
-let facingLeft = false
+let heading = null      // unwrapped degrees, so the turn animates the short way
+let glideFrame = null
 let routedFrom = null
 let routedTo = null
 let routing = false
@@ -213,9 +213,35 @@ function focusShop(shop) {
 }
 
 // ---------------------------------------------------------------- the rider
+// Seen from above and turned to face the road, the way a ride app shows its vehicle. The phone's
+// own compass heading is used while moving (it is what the GPS chip measured); standing still it
+// reads nothing useful, so the heading then comes from the last real move and otherwise stays.
 function riderIcon() {
-  return L.divIcon({ className: 'fm-pin', html: riderBadgeHtml(riderPicture, facingLeft),
-                     iconSize: [80, 80], iconAnchor: [40, 40] })
+  return L.divIcon({ className: 'fm-pin', html: riderHtml(heading || 0),
+                     iconSize: [48, 48], iconAnchor: [24, 24] })
+}
+
+function turnRider(target) {
+  if (target == null || !Number.isFinite(target)) return
+  heading = turnTowards(heading, target)
+  const body = rider?.getElement?.()?.querySelector('.fm-rider-body')
+  if (body) body.style.transform = `rotate(${heading}deg)`
+}
+
+// Glide to the new fix rather than jump: a fix a second apart is a few metres, and a marker that
+// hops every second reads as a glitch, not a ride.
+function glideRider(to) {
+  cancelAnimationFrame(glideFrame)
+  const from = rider.getLatLng()
+  const far = Math.abs(from.lat - to[0]) + Math.abs(from.lng - to[1]) > 0.02
+  if (far || document.visibilityState !== 'visible') { rider.setLatLng(to); return }
+  const t0 = performance.now()
+  const step = (now) => {
+    const k = Math.min(1, (now - t0) / 800)
+    rider.setLatLng([from.lat + (to[0] - from.lat) * k, from.lng + (to[1] - from.lng) * k])
+    if (k < 1) glideFrame = requestAnimationFrame(step)
+  }
+  glideFrame = requestAnimationFrame(step)
 }
 
 function placeRider(pos) {
@@ -224,17 +250,16 @@ function placeRider(pos) {
   const prev = here.value
   here.value = { latitude: pos.coords.latitude, longitude: pos.coords.longitude,
                  accuracy: Math.round(pos.coords.accuracy) }
-  const turned = facesLeft(prev, here.value, facingLeft)
+  const c = pos.coords
+  const moving = Number.isFinite(c.heading) && c.heading !== null && (c.speed ?? 0) > 1
+  const target = moving ? c.heading : headingBetween(prev, here.value, null)
   const at = [here.value.latitude, here.value.longitude]
   if (!rider) {
-    facingLeft = turned
+    if (target != null) heading = target
     rider = L.marker(at, { icon: riderIcon(), zIndexOffset: 1000, interactive: false }).addTo(map)
   } else {
-    rider.setLatLng(at)
-    if (turned !== facingLeft) {
-      facingLeft = turned
-      rider.setIcon(riderIcon())
-    }
+    glideRider(at)
+    turnRider(target)
   }
   reroute()
 }
@@ -319,6 +344,7 @@ onUnmounted(() => {
   window.removeEventListener('online', goOnline)
   window.removeEventListener('offline', goOffline)
   if (sheetObserver) sheetObserver.disconnect()
+  cancelAnimationFrame(glideFrame)
   if (watchId !== null) navigator.geolocation.clearWatch(watchId)
   if (map) map.remove()
   map = null
@@ -543,13 +569,16 @@ onUnmounted(() => {
 .row-dist { flex: none; font-size: 13px; color: #434655; font-variant-numeric: tabular-nums; }
 
 :deep(.fm-pin) { background: none; border: none; }
-/* The rep: their picture in a white disc on a soft blue halo, mirrored when riding left. */
-:deep(.fm-rider) { width: 80px; height: 80px; border-radius: 50%; display: grid; place-items: center;
-                   background: rgba(37, 99, 235, .18); border: 1.5px solid rgba(37, 99, 235, .4); }
-:deep(.fm-rider-disc) { width: 56px; height: 56px; border-radius: 50%; background: #fff; display: grid;
-                        place-items: center; box-shadow: 0 3px 8px rgba(0, 0, 0, .22); }
-:deep(.fm-rider img) { width: 44px; height: 44px; transition: transform .2s ease; }
-:deep(.fm-rider.left img) { transform: scaleX(-1); }
+/* The rep: a rider seen from above, no badge, turned to face the road, over a pulsing blue halo -
+   the "you are here" of a ride app. Same drawing as the manager's Live Map. */
+:deep(.fm-rider) { position: relative; width: 48px; height: 48px; display: grid; place-items: center; }
+:deep(.fm-rider-halo) { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px 0 0 -13px;
+                        border-radius: 50%; background: #2563eb; opacity: .5;
+                        animation: fm-rider-ping 1.8s ease-out infinite; }
+@keyframes fm-rider-ping { 0% { transform: scale(.7); opacity: .55; } 80%, 100% { transform: scale(2.2); opacity: 0; } }
+:deep(.fm-rider-body) { position: relative; width: 22px; height: 37px; transition: transform .45s ease;
+                        filter: drop-shadow(0 1px 1.5px rgba(15, 23, 42, .35)); }
+:deep(.fm-rider-body svg) { display: block; }
 :deep(.fm-eta) { background: #fff; border-radius: 12px; padding: 6px 12px; text-align: center;
                  box-shadow: 0 4px 12px rgba(0, 0, 0, .18); border: 1px solid rgba(195, 198, 215, .4);
                  line-height: 1.2; white-space: nowrap; display: flex; flex-direction: column;
