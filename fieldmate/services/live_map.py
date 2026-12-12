@@ -84,6 +84,10 @@ def reps(user: str | None = None, field_user: str | None = None,
 		on = getdate(today())
 	if on < getdate(today()):
 		return _reps_on(user, field_user, territory, on)
+	# This screen is watching now: new fixes for its team are pushed to it as they arrive.
+	from fieldmate.services import live_push
+
+	live_push.note_viewer(user)
 	people = _people(user, field_user, territory)
 	filters = {"status": "Active"}
 	if people is not None:
@@ -313,6 +317,7 @@ def day_of(field_user: str, date=None, user: str | None = None) -> dict:
 	                          {"field_user": field_user, "trail_date": date},
 	                          ["trail", "total_distance_km"], as_dict=True) or {}
 	path = _usable_path(raw.get("trail"))
+	segments = segments_of(path)
 
 	visits = frappe.get_all(
 		"FieldMate Visit",
@@ -326,8 +331,20 @@ def day_of(field_user: str, date=None, user: str | None = None) -> dict:
 	for v in visits:
 		v["outlet_name"] = shop_names.get(v.outlet, v.outlet)
 	return {"field_user": field_user, "date": str(date), "path": path,
-	        "segments": segments_of(path), "visits": visits,
+	        "segments": segments, "visits": visits,
 	        "distance_km": flt(raw.get("total_distance_km"))}
+
+
+def live_config() -> dict:
+	"""How the open Live Map should behave, from FieldMate Settings."""
+	from fieldmate.services import settings as settings_service
+
+	s = settings_service.get()
+	return {
+		"refresh_seconds": min(300, max(5, cint(s.get("live_map_refresh_seconds")) or 10)),
+		"push": bool(cint(s.get("live_map_push"))),
+		"uploads_paused": bool(cint(s.get("pause_location_uploads"))),
+	}
 
 
 def filter_options(user: str | None = None) -> dict:
@@ -351,6 +368,7 @@ def filter_options(user: str | None = None) -> dict:
 	channels = frappe.get_all("FieldMate Outlet Channel", pluck="name", order_by="name asc",
 	                          limit_page_length=0)
 	return {
+		"live": live_config(),
 		"reps": [{"name": p.name, "full_name": p.full_name or p.name} for p in people],
 		"beats": beats,
 		"territories": territories,

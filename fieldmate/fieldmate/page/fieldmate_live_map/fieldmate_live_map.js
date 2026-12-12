@@ -11,7 +11,15 @@
 // whole of Desk - and icons are inline SVG so the page loads nothing from a CDN.
 
 const METHOD = 'fieldmate.fieldmate.page.fieldmate_live_map.fieldmate_live_map';
-const REFRESH_MS = 45 * 1000;
+// How often the map polls. FieldMate Settings -> Live Map Refresh replaces this on load; new fixes
+// are also pushed over the socket the moment they arrive (`services/live_push.py`), so the poll
+// is the safety net, not the heartbeat.
+const DEFAULT_REFRESH_MS = 10 * 1000;
+// A selected rep's road is re-read no more often than this; pushes extend it in between.
+const DAY_REFRESH_MS = 15 * 1000;
+// Longest a marker takes to glide to its new place. Beyond this distance it simply jumps.
+const GLIDE_MAX_MS = 4000;
+const GLIDE_MAX_M = 3000;
 const CLUSTER_PX = 56;
 const CLUSTER_BELOW_ZOOM = 16;
 
@@ -63,10 +71,13 @@ function esc(text) {
 // ringed in the colour of what they are doing, their first name underneath.
 const RIDER_PICTURE = '/assets/fieldmate/images/rep-rider.gif';
 
-function rider_html(rep, s, selected) {
+// Moving reps get a pulse and an arrow pointing the way they are heading, as a rider app shows.
+function rider_html(rep, s, selected, heading) {
 	const first = (rep.full_name || '').split(' ')[0];
-	return `<div class="fml-rider ${selected ? 'is-selected' : ''}">
+	const moving = rep.status === 'active';
+	return `<div class="fml-rider ${selected ? 'is-selected' : ''} ${moving ? 'is-moving' : ''}">
 		<div class="fml-rider-badge" style="border-color:${s.colour}">
+			<i class="fml-heading ${heading == null ? 'is-unknown' : ''}" style="--hc:${s.colour};transform:rotate(${heading || 0}deg)"></i>
 			<img src="${RIDER_PICTURE}" alt="" width="34" height="34" draggable="false">
 		</div>
 		<span class="fml-rider-name">${esc(first)}</span>
@@ -102,6 +113,15 @@ function rupees(value) {
 	return format_currency(value || 0, frappe.boot.sysdefaults.currency, 0);
 }
 
+// Compass bearing between two [lat, lng] points, in degrees.
+function bearing(a, b) {
+	const rad = (d) => (d * Math.PI) / 180;
+	const y = Math.sin(rad(b[1] - a[1])) * Math.cos(rad(b[0]));
+	const x = Math.cos(rad(a[0])) * Math.sin(rad(b[0]))
+		- Math.sin(rad(a[0])) * Math.cos(rad(b[0])) * Math.cos(rad(b[1] - a[1]));
+	return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+}
+
 function initials(name) {
 	return (name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 }
@@ -116,7 +136,8 @@ frappe.pages['fieldmate-live-map'].on_page_load = function (wrapper) {
 		tab: 'all', query: '', show_shops: true, legend_open: true,
 		selected: null, selected_shop: null, reps: [],
 		options: { reps: [], beats: [], territories: [], channels: [] },
-		updated_at: null, day: null,
+		updated_at: null, day: null, day_loaded_at: 0,
+		live: { refresh_seconds: DEFAULT_REFRESH_MS / 1000, push: true, uploads_paused: false },
 		date: '', // '' is today: the live view. A past date is a look back.
 	};
 	const today = () => frappe.datetime.get_today();
@@ -226,6 +247,11 @@ frappe.pages['fieldmate-live-map'].on_page_load = function (wrapper) {
 	const day_layer = L.layerGroup().addTo(map);
 	const shop_layer = L.layerGroup().addTo(map);
 	const rep_layer = L.layerGroup().addTo(map);
+	// One marker per rep for the life of the page, moved rather than redrawn, so a rider glides
+	// from fix to fix instead of blinking out and reappearing somewhere else.
+	const markers = new Map();
+	// The selected rep's newest pushed fixes, drawn on from the end of the road until the next read.
+	let tail = null;
 	let shops = [];
 	let fitted = false;
 	let shop_popup = null;
@@ -242,6 +268,10 @@ frappe.pages['fieldmate-live-map'].on_page_load = function (wrapper) {
 		return frappe.call(`${METHOD}.options`).then((r) => {
 			state.options = r.message || state.options;
 			const o = state.options;
+			if (o.live) {
+				state.live = o.live;
+				start_refresh();
+			}
 			fill_select('territory', __('Territory: All'), o.territories.map((t) => [t, t]));
 			fill_select('field_user', __('Rep: All ({0})', [o.reps.length]), o.reps.map((p) => [p.name, p.full_name]));
 			fill_select('beat', __('Beat: All'), o.beats.map((b) => [b.name, b.beat_name || b.name]));
@@ -323,8 +353,8 @@ frappe.pages['fieldmate-live-map'].on_page_load = function (wrapper) {
 	}
 
 	function load_reps() {
-		return frappe.call(`${METHOD}.reps`, { field_user: state.field_user || null, territory: state.territory || null,
-			date: state.date || null })
+		return frappe.call({ method: `${METHOD}.reps`, args: { field_user: state.field_user || null, territory: state.territory || null,
+			date: state.date || null } })
 			.then((r) => {
 				state.reps = r.message || [];
 				state.updated_at = moment();
@@ -424,19 +454,89 @@ frappe.pages['fieldmate-live-map'].on_page_load = function (wrapper) {
 	}
 
 	function draw_reps(reps) {
-		rep_layer.clearLayers();
+		const keep = new Set();
 		for (const rep of reps) {
 			if (rep.latitude == null) continue;
+			keep.add(rep.name);
 			const s = STATUS[rep.status] || STATUS.offline;
 			const on = state.selected === rep.name;
-			L.marker([rep.latitude, rep.longitude], {
-				icon: L.divIcon({ className: 'fml-icon', html: rider_html(rep, s, on),
-					iconSize: [72, 70], iconAnchor: [36, 25] }),
-				zIndexOffset: on ? 2000 : 1000,
-			}).bindTooltip(`<b>${esc(rep.full_name)}</b><br>${s.label} · ${esc(seen(rep.located_on))}`,
-				{ direction: 'top', offset: [0, -20] })
-				.on('click', () => select(rep.name))
-				.addTo(rep_layer);
+			const key = `${rep.status}|${on}|${rep.full_name}`;
+			let m = markers.get(rep.name);
+			if (!m) {
+				m = { marker: null, key, target: [rep.latitude, rep.longitude], heading: null, anim: null };
+				m.marker = L.marker(m.target, {
+					icon: L.divIcon({ className: 'fml-icon', html: rider_html(rep, s, on, null),
+						iconSize: [72, 70], iconAnchor: [36, 25] }),
+				}).on('click', () => select(rep.name)).addTo(rep_layer);
+				m.marker.bindTooltip('', { direction: 'top', offset: [0, -20] });
+				markers.set(rep.name, m);
+			} else if (m.key !== key) {
+				m.key = key;
+				m.marker.setIcon(L.divIcon({ className: 'fml-icon', html: rider_html(rep, s, on, m.heading),
+					iconSize: [72, 70], iconAnchor: [36, 25] }));
+			}
+			m.marker.setZIndexOffset(on ? 2000 : 1000);
+			m.marker.setTooltipContent(`<b>${esc(rep.full_name)}</b><br>${s.label} · ${esc(seen(rep.located_on))}`);
+			glide(m, [[rep.latitude, rep.longitude]]);
+		}
+		for (const [name, m] of markers) {
+			if (keep.has(name)) continue;
+			cancelAnimationFrame(m.anim);
+			rep_layer.removeLayer(m.marker);
+			markers.delete(name);
+		}
+	}
+
+	// Move a marker through these points in order - the fixes the phone actually took - easing
+	// along each leg, so the rider follows the road it reported instead of cutting a corner.
+	function glide(m, points) {
+		const last = points[points.length - 1];
+		if (!last || (m.target[0] === last[0] && m.target[1] === last[1])) return;
+		m.target = last;
+		cancelAnimationFrame(m.anim);
+		const from = m.marker.getLatLng();
+		const legs = [];
+		let prev = [from.lat, from.lng];
+		for (const p of points) {
+			const d = map.distance(prev, p);
+			if (d > 0.5) legs.push({ from: prev, to: p, d });
+			prev = p;
+		}
+		if (!legs.length) return;
+		const total = legs.reduce((t, l) => t + l.d, 0);
+		const moved = legs.filter((l) => l.d > 8);
+		if (moved.length) set_heading(m, bearing(moved[moved.length - 1].from, moved[moved.length - 1].to));
+		if (is_past() || document.visibilityState !== 'visible' || total > GLIDE_MAX_M) {
+			m.marker.setLatLng(last);
+			return;
+		}
+		const duration = Math.min(GLIDE_MAX_MS, Math.max(700, total * 12));
+		const t0 = performance.now();
+		const step = (now) => {
+			let along = Math.min(1, (now - t0) / duration);
+			along = along < 0.5 ? 2 * along * along : 1 - Math.pow(-2 * along + 2, 2) / 2;
+			let left = along * total;
+			for (const leg of legs) {
+				if (left <= leg.d || leg === legs[legs.length - 1]) {
+					const k = Math.min(1, left / leg.d);
+					m.marker.setLatLng([leg.from[0] + (leg.to[0] - leg.from[0]) * k,
+						leg.from[1] + (leg.to[1] - leg.from[1]) * k]);
+					break;
+				}
+				left -= leg.d;
+			}
+			if (now - t0 < duration) m.anim = requestAnimationFrame(step);
+		};
+		m.anim = requestAnimationFrame(step);
+	}
+
+	function set_heading(m, degrees) {
+		m.heading = degrees;
+		const el = m.marker.getElement && m.marker.getElement();
+		const arrow = el && el.querySelector('.fml-heading');
+		if (arrow) {
+			arrow.style.transform = `rotate(${degrees}deg)`;
+			arrow.classList.remove('is-unknown');
 		}
 	}
 
@@ -453,15 +553,38 @@ frappe.pages['fieldmate-live-map'].on_page_load = function (wrapper) {
 		render_reps();
 		const rep = state.reps.find((r) => r.name === name);
 		if (rep && rep.latitude != null) map.setView([rep.latitude, rep.longitude], Math.max(map.getZoom(), 15));
-		frappe.call(`${METHOD}.day`, { field_user: name, date: state.date || null }).then((r) => {
+		load_day();
+	}
+
+	function load_day() {
+		const name = state.selected;
+		if (!name) return Promise.resolve();
+		state.day_loaded_at = Date.now();
+		return frappe.call({ method: `${METHOD}.day`, args: { field_user: name, date: state.date || null } }).then((r) => {
+			if (state.selected !== name) return;
 			state.day = r.message;
 			draw_day();
 		});
 	}
 
+	// A push for the selected rep: draw on from the end of the road while the next read is due.
+	function extend_tail(points) {
+		if (!state.day || is_past() || !points.length) return;
+		const latlngs = points.map((p) => [p[0], p[1]]);
+		if (!tail) {
+			const path = state.day.path || [];
+			const end = path.length ? [path[path.length - 1][0], path[path.length - 1][1]] : null;
+			tail = L.polyline(end ? [end].concat(latlngs) : latlngs,
+				{ color: '#2563EB', weight: 5, opacity: 0.8, lineCap: 'round', lineJoin: 'round' }).addTo(day_layer);
+		} else {
+			latlngs.forEach((ll) => tail.addLatLng(ll));
+		}
+	}
+
 	// ---------------------------------------------------------------- a rep's day
 	function draw_day() {
 		day_layer.clearLayers();
+		tail = null;
 		const day = state.day;
 		const $banner = $root.find('.fml-banner');
 		const rep = state.reps.find((r) => r.name === state.selected);
@@ -611,13 +734,61 @@ frappe.pages['fieldmate-live-map'].on_page_load = function (wrapper) {
 	function update_clock() {
 		if (!state.updated_at) return;
 		const s = moment().diff(state.updated_at, 'seconds');
-		$root.find('.fml-updated').text(s < 5 ? __('Updated just now')
-			: s < 60 ? __('Updated {0}s ago', [s]) : __('Updated {0} min ago', [Math.floor(s / 60)]));
+		const text = s < 5 ? __('Updated just now')
+			: s < 60 ? __('Updated {0}s ago', [s]) : __('Updated {0} min ago', [Math.floor(s / 60)]);
+		$root.find('.fml-updated').text(state.live.uploads_paused && !is_past()
+			? `${text} · ${__('Location uploads are paused in FieldMate Settings')}` : text);
 	}
-	setInterval(update_clock, 5000);
-	setInterval(() => {
-		if (!is_past() && document.visibilityState === 'visible' && frappe.get_route_str() === 'fieldmate-live-map') load_reps();
-	}, REFRESH_MS);
+	setInterval(update_clock, 1000);
+
+	function on_this_page() {
+		return document.visibilityState === 'visible' && frappe.get_route_str() === 'fieldmate-live-map';
+	}
+
+	function refresh_live() {
+		if (is_past() || !on_this_page()) return;
+		load_reps();
+		if (state.selected && Date.now() - state.day_loaded_at >= Math.max(DAY_REFRESH_MS, state.live.refresh_seconds * 1000)) {
+			load_day();
+		}
+	}
+
+	let refresh_timer = null;
+	function start_refresh() {
+		clearInterval(refresh_timer);
+		refresh_timer = setInterval(refresh_live, Math.max(5, state.live.refresh_seconds || 10) * 1000);
+	}
+	start_refresh();
+
+	// ---------------------------------------------------------------- pushed fixes
+	// A rep's phone uploads; the server sends the new fixes here at once if this manager may see
+	// them. The marker glides through them and the selected rep's line grows, without a poll.
+	let render_due = null;
+	function render_soon() {
+		if (render_due) return;
+		render_due = setTimeout(() => { render_due = null; render_reps(); }, 1500);
+	}
+
+	function on_moved(msg) {
+		if (!msg || is_past()) return;
+		const rep = state.reps.find((r) => r.name === msg.field_user);
+		if (!rep) return;
+		if (rep.located_on && msg.located_on && msg.located_on < rep.located_on) return;
+		Object.assign(rep, { latitude: msg.latitude, longitude: msg.longitude,
+			located_on: msg.located_on, accuracy_m: msg.accuracy_m });
+		if (rep.status !== 'on_visit' && rep.day_open) rep.status = 'active';
+		const m = markers.get(rep.name);
+		const points = (msg.points || []).map((p) => [p[0], p[1]]);
+		if (m) glide(m, points.length ? points : [[msg.latitude, msg.longitude]]);
+		if (state.selected === rep.name) extend_tail(msg.points || []);
+		state.updated_at = moment();
+		update_clock();
+		render_soon();
+	}
+	if (frappe.realtime && frappe.realtime.on) frappe.realtime.on('fieldmate_rep_moved', on_moved);
+
+	// Coming back to the tab: catch up at once rather than at the next tick.
+	document.addEventListener('visibilitychange', () => { if (on_this_page()) refresh_live(); });
 
 	load_options().then(reload);
 };
@@ -760,7 +931,14 @@ $(`<style>
 .fml-rider.is-selected { transform: scale(1.12); }
 .fml-rider-badge { width: 46px; height: 46px; border-radius: 50%; background: #fff; border: 3px solid;
 	display: grid; place-items: center; box-shadow: 0 4px 12px rgba(15,23,42,.18); }
-.fml-rider-badge img { width: 34px; height: 34px; display: block; }
+.fml-rider-badge { position: relative; }
+.fml-rider-badge img { width: 34px; height: 34px; display: block; position: relative; }
+.fml-rider.is-moving .fml-rider-badge { animation: fml-ping 1.8s ease-out infinite; }
+@keyframes fml-ping { 0% { box-shadow: 0 0 0 0 rgba(22,163,74,.45); } 70% { box-shadow: 0 0 0 14px rgba(22,163,74,0); } 100% { box-shadow: 0 0 0 0 rgba(22,163,74,0); } }
+.fml-heading { position: absolute; inset: -12px; pointer-events: none; display: none; transition: transform 400ms ease; }
+.fml-heading::before { content: ''; position: absolute; left: 50%; top: 0; margin-left: -6px;
+	border-left: 6px solid transparent; border-right: 6px solid transparent; border-bottom: 9px solid var(--hc); }
+.fml-rider.is-moving .fml-heading:not(.is-unknown) { display: block; }
 .fml-rider-name { padding: 1px 6px; border-radius: 999px; background: #fff; border: 1px solid #E2E8F0;
 	box-shadow: 0 1px 2px rgba(15,23,42,.08); font-size: 11px; font-weight: 600; color: #0F172A; white-space: nowrap; }
 .fml-shop-pin { transition: transform 120ms; transform-origin: bottom center; }

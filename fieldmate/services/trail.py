@@ -222,6 +222,12 @@ def append(field_user: str, pings: list[dict], day: str | None = None,
 
 	summary = {k: doc.get(k) for k in SUMMARY_FIELDS}
 	remember_position(field_user, fresh)
+	if trail_date == getdate(now_datetime()):
+		# Today's fixes go straight to any Live Map watching this rep. Never a past day's: an
+		# offline morning arriving at noon must not send the marker back to 9 a.m.
+		from fieldmate.services import live_push
+
+		live_push.publish(field_user, fresh)
 	return {"trail": doc.name, "added": len(fresh), "ignored_duplicates": len(pings or []) - len(fresh),
 	        **summary}
 
