@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 
 import frappe
-from frappe.utils import cint, now_datetime
+from frappe.utils import cint, now_datetime, strip_html_tags
 
 from fieldmate.services import field_user as field_user_service
 from fieldmate.services import registry
@@ -206,7 +206,23 @@ def _apply(record: dict, user: str, device, batch, resolved: dict) -> dict:
 		conflict = record_conflict(batch, device, user, doctype, client_uuid,
 		                          "Validation Failed", data, str(e))
 		return {**base, "status": "conflict", "conflict": conflict, "code": "VALIDATION_FAILED",
-		        "message": str(e)[:200]}
+		        "message": phone_message(e)}
+
+
+def phone_message(e: Exception) -> str:
+	"""The reason a record failed, fit to show the rep - never the server's own error text.
+
+	A `frappe.throw` is written for the person at the counter ("Choose a reason for the missed
+	order") and is passed on as it is. Anything else - a database error, a missing column, a bug -
+	carries table and column names, SQL and paths, which SECURITY.md keeps off the phone (Phase 10
+	M12). The full text is still kept on the server, in the conflict record, for whoever fixes it.
+	"""
+	if isinstance(e, frappe.ValidationError):
+		text = strip_html_tags(str(e)).strip()
+		if text:
+			return text[:200]
+	# Not the rep's to fix, so nothing on the phone can say what went wrong.
+	return frappe._("This could not be saved. It is kept for your manager to look at.")
 
 
 def _apply_close(entry, data: dict, client_uuid: str, base: dict, resolved: dict,
@@ -279,7 +295,7 @@ def _apply_close(entry, data: dict, client_uuid: str, base: dict, resolved: dict
 		conflict = record_conflict(batch, device, user, entry.doctype, client_uuid,
 		                          "Validation Failed", data, str(e))
 		return {**base, "status": "conflict", "conflict": conflict, "code": "VALIDATION_FAILED",
-		        "message": str(e)[:200]}
+		        "message": phone_message(e)}
 
 
 def doctype_of(entry, link_field: str) -> str:

@@ -300,7 +300,7 @@ def check_in(field_user: str, payload: dict) -> dict:
 		"is_deviation": 0 if on_beat else 1,
 		"deviation_reason": payload.get("deviation_reason"),
 		"deviation_note": payload.get("deviation_note"),
-		"check_in_time": payload.get("check_in_time") or now_datetime(),
+		"check_in_time": phone_time(payload, "check_in_time"),
 		"check_in_latitude": latitude,
 		"check_in_longitude": longitude,
 		"check_in_accuracy_m": payload.get("accuracy_m"),
@@ -336,6 +336,18 @@ def check_in(field_user: str, payload: dict) -> dict:
 		"geo": geo,
 		"min_visit_minutes": minimum_minutes(outlet),
 	}
+
+
+def phone_time(payload: dict, field: str):
+	"""When something happened, as far as the server will believe the phone (Phase 10 M13).
+
+	Online, the server's own clock: the request is the moment, and a phone set an hour back
+	would otherwise turn a two-minute stop into a full-length visit. Offline, the phone is the
+	only witness - its time is taken here and bounded by the visit itself (`bound_times`).
+	"""
+	if cint(payload.get("created_offline")) and payload.get(field):
+		return get_datetime(payload[field])
+	return now_datetime()
 
 
 def is_on_beat(beat: str, outlet: str) -> bool:
@@ -469,7 +481,10 @@ def check_out(visit: str, payload: dict) -> dict:
 	if outcome not in SHOP_NOT_OPEN:
 		assert_required_answers(doc)
 
-	end = get_datetime(payload.get("check_out_time") or now_datetime())
+	# The server's clock: this call is the rep pressing "check out" now, online. A time sent with
+	# it is the phone's guess at the same moment, and the only reason to prefer it would be to
+	# move the moment (Phase 10 M13).
+	end = now_datetime()
 	seconds = time_diff_in_seconds(end, get_datetime(doc.check_in_time))
 	minutes = max(0, round(seconds / 60.0))
 	outlet = frappe.get_doc("FieldMate Outlet", doc.outlet)

@@ -1317,9 +1317,16 @@ def assert_may_approve(doc, approver: str) -> None:
 def approve(name: str, decision: str, remarks: str | None = None,
             approver: str | None = None) -> dict:
 	"""A manager's answer on an order that breached. Never the rep's own."""
-	doc = frappe.get_doc("FieldMate Order", name)
+	# Locked for the decision: two managers answering the same order at once must not both route
+	# it - the second waits here, then finds it already decided.
+	doc = frappe.get_doc("FieldMate Order", name, for_update=True)
 	if decision not in ("Approved", "Rejected"):
 		frappe.throw("An approval is either Approved or Rejected.")
+
+	# Only an order that is actually waiting. Without this a draft, a cancelled or an already
+	# delivered order could be "approved" and routed to the distributor again (Phase 10 M14).
+	if doc.docstatus != 1 or doc.approval_status != "Pending":
+		frappe.throw(frappe._("This order is not waiting for approval. Refresh to see where it is now."))
 
 	approver = approver or frappe.session.user
 	if doc.field_user == field_user_service.for_user(approver):

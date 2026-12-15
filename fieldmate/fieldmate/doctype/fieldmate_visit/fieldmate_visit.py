@@ -1,6 +1,10 @@
 import frappe
 from frappe.model.document import Document
-from frappe.utils import get_datetime, getdate, time_diff_in_seconds
+from frappe.utils import add_to_date, get_datetime, getdate, now_datetime, time_diff_in_seconds
+
+# How far a phone's clock may run ahead of the server's before its time is called impossible.
+# Phones drift; five minutes is drift, an hour is somebody changing the clock.
+CLOCK_SLACK_S = 300
 
 
 class FieldMateVisit(Document):
@@ -14,6 +18,7 @@ class FieldMateVisit(Document):
 
 	def validate(self):
 		self.assert_own_visit()
+		self.bound_times()
 		self.set_visit_date()
 		self.recompute_geo()
 		self.recompute_plan()
@@ -56,6 +61,44 @@ class FieldMateVisit(Document):
 		)
 
 	# ------------------------------------------------------------------ derived
+
+	def bound_times(self):
+		"""Keep the phone's clock inside what the server knows to be possible (Phase 10 M13).
+
+		A visit captured offline can only carry the phone's own times - the rep may sync hours
+		later - so they cannot simply be replaced. But they can be bounded: nothing happens in
+		the future, nothing in a day happens before the day began, and nobody leaves a shop
+		before arriving. A time outside that is set to the nearest possible one and the visit is
+		marked `clock_corrected`, so a manager sees it was touched. Corrected, not refused: a
+		refused visit is a day's work stuck in a conflict queue, and the phone's clock being
+		wrong is no reason to lose it.
+
+		A visit checked in or out *online* never gets here with the phone's time at all - the
+		service uses the server's clock for those (`services.visit`).
+		"""
+		corrected = False
+		latest = add_to_date(now_datetime(), seconds=CLOCK_SLACK_S)
+
+		for field in ("check_in_time", "check_out_time"):
+			value = self.get(field)
+			if value and get_datetime(value) > latest:
+				self.set(field, now_datetime())
+				corrected = True
+
+		if self.check_in_time and self.day:
+			began = frappe.db.get_value("FieldMate Day", self.day, "start_time")
+			if began and get_datetime(self.check_in_time) < add_to_date(
+					get_datetime(began), seconds=-CLOCK_SLACK_S):
+				self.check_in_time = get_datetime(began)
+				corrected = True
+
+		if self.check_in_time and self.check_out_time and \
+				get_datetime(self.check_out_time) < get_datetime(self.check_in_time):
+			self.check_out_time = get_datetime(self.check_in_time)
+			corrected = True
+
+		if corrected:
+			self.clock_corrected = 1
 
 	def set_visit_date(self):
 		# A visit belongs to the day it started, not the day it was pushed. A rep syncing at

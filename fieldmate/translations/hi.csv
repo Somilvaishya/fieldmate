@@ -212,6 +212,7 @@ This claim has already been submitted.,यह दावा पहले ही �
 This claim is settled{0}. Reverse the payment before cancelling the record of it.,यह दावा निपट चुका है{0}। इसका रिकॉर्ड रद्द करने से पहले भुगतान उलटें।
 This claim is {0} and is no longer waiting on a decision.,यह दावा {0} है और अब फ़ैसले का इंतज़ार नहीं कर रहा।
 This collection is already inside a confirmed deposit. Reverse the deposit first — cancelling it here would leave the bank with money nothing accounts for.,यह वसूली पहले से किसी पुष्ट जमा के अंदर है। पहले जमा को उलटें — इसे यहाँ रद्द करने पर बैंक में वो पैसा रह जाएगा जिसका कोई हिसाब नहीं।
+This could not be saved. It is kept for your manager to look at.,यह सेव नहीं हो सका। इसे आपके मैनेजर के देखने के लिए रख लिया गया है।
 This deposit is confirmed and its payments are posted. Reverse those first rather than cancelling the declaration underneath them.,यह जमा पुष्ट है और इसके भुगतान पोस्ट हो चुके हैं। उनके नीचे की घोषणा रद्द करने की जगह पहले उन्हें उलटें।
 This device is no longer active. Sign in again to continue.,यह डिवाइस अब चालू नहीं है। जारी रखने के लिए दोबारा साइन इन करें।
 This is not your visit.,यह आपकी विज़िट नहीं है।
@@ -224,6 +225,7 @@ This login has been deactivated. Ask your depot to contact us.,यह लॉग�
 This login is not attached to a distributor.,यह लॉगिन किसी डिस्ट्रीब्यूटर से जुड़ा नहीं है।
 "This order bills {0} directly, so it has to say which warehouse the stock leaves from. Set the default warehouse in FieldMate Settings, or name one on {0} if that party ships from somewhere else.","यह ऑर्डर {0} को सीधा बिल करता है, इसलिए बताना होगा स्टॉक किस वेयरहाउस से जाता है। FieldMate Settings में डिफ़ॉल्ट वेयरहाउस तय करें, या वो पार्टी कहीं और से भेजती है तो {0} पर एक तय करें।"
 This order cannot be booked here.,यह ऑर्डर यहाँ बुक नहीं हो सकता।
+This order is not waiting for approval. Refresh to see where it is now.,"यह ऑर्डर मंज़ूरी का इंतज़ार नहीं कर रहा। अभी यह कहाँ है, देखने के लिए रीफ़्रेश करें।"
 "This order is within limit. {0} owes {1} of {2}, leaving {3} after this order.","यह ऑर्डर सीमा के अंदर है। {0} पर {2} में से {1} बाकी है, इस ऑर्डर के बाद {3} बचेगा।"
 This order is {0}. It cannot be marked {1} from there.,यह ऑर्डर {0} है। वहाँ से इसे {1} नहीं लिखा जा सकता।
 "This order takes {0} {1} past their {2} credit limit, so it cannot be booked until {1} of that is paid.","यह ऑर्डर {1} को उनकी {2} क्रेडिट सीमा से {0} आगे ले जाता है, इसलिए उसमें से {1} चुकाए जाने तक यह बुक नहीं हो सकता।"

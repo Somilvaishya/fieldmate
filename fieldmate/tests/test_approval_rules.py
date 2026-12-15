@@ -227,6 +227,31 @@ class TestWhoMayDecide(ApprovalRuleFixture):
 		self.assertEqual(frappe.db.get_value("FieldMate Order", name, "approval_status"),
 		                 "Approved")
 
+	def test_a_decided_order_cannot_be_decided_again(self):
+		"""Phase 10 M14: `approve` had no state guard, so an order already approved - or
+		delivered, or cancelled - could be "approved" again and routed to the distributor twice."""
+		name = self.booked_and_waiting()
+		order_service.approve(name, "Approved", approver=self.rule.approver_user)
+
+		for decision in ("Approved", "Rejected"):
+			with self.assertRaises(frappe.ValidationError) as ctx:
+				order_service.approve(name, decision, approver=self.rule.approver_user)
+			self.assertIn("not waiting for approval", str(ctx.exception))
+		self.assertEqual(frappe.db.get_value("FieldMate Order", name, "approval_status"), "Approved")
+
+	def test_a_cancelled_order_cannot_be_approved(self):
+		name = self.booked_and_waiting()
+		frappe.db.set_value("FieldMate Order", name, "docstatus", 2, update_modified=False)
+		with self.assertRaises(frappe.ValidationError):
+			order_service.approve(name, "Approved", approver=self.rule.approver_user)
+
+	def test_an_order_that_never_waited_cannot_be_approved(self):
+		self.rule.db_set("is_active", 0)
+		result = self.book()
+		self.assertNotEqual(result["order_status"], "Pending Approval")
+		with self.assertRaises(frappe.ValidationError):
+			order_service.approve(result["name"], "Approved", approver=self.rule.approver_user)
+
 	def test_a_stranger_still_cannot_decide(self):
 		"""Naming an approver widens the gate by one person; it does not open it.
 
