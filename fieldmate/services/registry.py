@@ -191,7 +191,7 @@ register(
 			"distance_from_outlet_m", "is_geo_fence_breach", "is_planned", "is_deviation",
 			"duration_minutes", "is_short_visit", "order_value", "lines_sold",
 			"collection_amount", "merchandising_audit", "geo_fence_exception",
-			"visit_sequence",
+			"visit_sequence", "clock_corrected",
 		),
 	)
 )

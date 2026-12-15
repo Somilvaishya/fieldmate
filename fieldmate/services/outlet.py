@@ -159,7 +159,15 @@ def resolve_distributor(payload: dict, rep) -> str:
 	through produced `[FieldMate Outlet, FM-OUT-05153]: distributor` on a phone screen - a raw
 	framework error naming a document that was never saved.
 	"""
-	explicit = payload.get("distributor") or (rep.distributor if rep else None)
+	sent = payload.get("distributor")
+	if sent and sent != (rep.distributor if rep else None):
+		# Whatever the app sent was taken as it came, so a rep could file a new shop - and every
+		# order it will ever place - under any distributor in the company (Phase 10 L9). Held to
+		# the parties this rep can already pick on the phone.
+		from fieldmate.services import party as party_service
+
+		party_service.assert_reachable(sent)
+	explicit = sent or (rep.distributor if rep else None)
 	if explicit:
 		return explicit
 
@@ -200,7 +208,7 @@ def create(payload: dict, user: str | None = None) -> dict:
 
 	client_uuid = payload.get("client_uuid")
 	if client_uuid:
-		existing = frappe.db.get_value("FieldMate Outlet", {"client_uuid": client_uuid}, "name")
+		existing = field_user_service.replay_of("FieldMate Outlet", client_uuid)
 		if existing:
 			# Idempotent: a retried onboarding returns the shop it already created.
 			return {"name": existing, "created": False}

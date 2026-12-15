@@ -88,6 +88,9 @@ def check_out(visit: str | None = None, device_uuid: str | None = None, _device=
 @endpoint()
 def history(date: str | None = None, limit: int = 50, **kwargs):
 	"""A day's visits, for the app's home screen."""
+	# One day's visits, so a hundred is already a very long day. `limit` came straight off the
+	# request (Phase 10 L15).
+	limit = min(max(1, frappe.utils.cint(limit)), 100)
 	return ok({"visits": visit_service.history(_me(), date or frappe.utils.today(), limit)})
 
 
@@ -100,6 +103,7 @@ def forms(**kwargs):
 	empty form. A rep in a basement market has to be able to open the survey, so the whole
 	definition is fetched here and kept locally until it changes.
 	"""
+	_assert_may_read("FieldMate Checklist Template")
 	templates = []
 	for name in frappe.get_all("FieldMate Checklist Template",
 	                           filters={"is_active": 1}, pluck="name"):
@@ -144,6 +148,7 @@ def no_order_reasons(**kwargs):
 	Sent as a master so the sheet works offline - a rep standing in a shop with no signal still
 	has to be able to say why.
 	"""
+	_assert_may_read("FieldMate No Order Reason")
 	rows = frappe.get_all(
 		"FieldMate No Order Reason",
 		filters={"is_active": 1},
@@ -155,3 +160,11 @@ def no_order_reasons(**kwargs):
 		row["requires_note"] = bool(row["requires_note"])
 		row["counts_as_productive"] = bool(row["counts_as_productive"])
 	return ok({"reasons": rows})
+
+
+def _assert_may_read(doctype: str) -> None:
+	"""`frappe.get_all` reads with no permission at all, so these two masters went to any
+	signed-in session - a distributor's portal login included (Phase 10 L11). The read the
+	DocType grants is what decides: every FieldMate role has it, nobody else does."""
+	if not frappe.has_permission(doctype, "read"):
+		raise FieldMateError(Err.PERMISSION_DENIED, frappe._("This is only for the field team."))

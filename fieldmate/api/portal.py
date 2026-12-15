@@ -127,7 +127,10 @@ def set_fulfilment_bulk(orders=None, action: str = "Accepted", remarks: str | No
 		try:
 			done.append(portal_service.act(name, action, remarks=remarks, row=row))
 		except Exception as e:
-			refused.append({"order": name, "reason": frappe.utils.strip_html(str(e))})
+			from fieldmate.services.sync import user_message
+
+			refused.append({"order": name, "reason": user_message(e, "FieldMate portal bulk action")
+			                or frappe._("This order could not be updated. Try again, or tell the office.")})
 	return ok({"done": done, "refused": refused})
 
 

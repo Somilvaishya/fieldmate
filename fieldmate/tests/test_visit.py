@@ -64,6 +64,22 @@ class VisitFixture(DayFixture):
 		payload.update(kwargs)
 		return visit_service.check_in(self.rep.name, payload)
 
+	def checked_in_minutes_ago(self, minutes):
+		"""A visit that has really been running this long, day and all.
+
+		Not by sending an old `check_in_time`: online, the server takes its own clock (M13), so
+		the only honest way to a long visit is to have checked in long ago.
+		"""
+		opened = self.check_in()
+		then = add_to_date(now_datetime(), minutes=-minutes)
+		day = frappe.db.get_value("FieldMate Visit", opened["visit"], "day")
+		frappe.db.set_value("FieldMate Day", day, "start_time", add_to_date(then, minutes=-5),
+		                    update_modified=False)
+		frappe.db.set_value("FieldMate Visit", opened["visit"], "check_in_time", then,
+		                    update_modified=False)
+		frappe.clear_document_cache("FieldMate Visit", opened["visit"])
+		return opened
+
 	def check_out(self, visit, answer_required=True, **kwargs):
 		"""Finish a visit the way a rep would: required questions answered.
 
@@ -312,7 +328,7 @@ class TestCheckOut(VisitFixture):
 		self.assertEqual(frappe.db.get_value("FieldMate Visit", opened["visit"], "docstatus"), 1)
 
 	def test_duration_is_measured_not_reported(self):
-		opened = self.check_in(check_in_time=add_to_date(now_datetime(), minutes=-25))
+		opened = self.checked_in_minutes_ago(25)
 		closed = self.check_out(opened["visit"], duration_minutes=1)
 		self.assertGreaterEqual(closed["duration_minutes"], 24)
 
@@ -322,7 +338,7 @@ class TestCheckOut(VisitFixture):
 		self.assertTrue(closed["is_short_visit"])
 
 	def test_a_full_length_visit_is_not_short(self):
-		opened = self.check_in(check_in_time=add_to_date(now_datetime(), minutes=-30))
+		opened = self.checked_in_minutes_ago(30)
 		closed = self.check_out(opened["visit"])
 		self.assertFalse(closed["is_short_visit"])
 
@@ -337,7 +353,7 @@ class TestCheckOut(VisitFixture):
 		self.outlet.outlet_class = klass.name
 		self.outlet.save(ignore_permissions=True)
 
-		opened = self.check_in(check_in_time=add_to_date(now_datetime(), minutes=-30))
+		opened = self.checked_in_minutes_ago(30)
 		self.assertTrue(self.check_out(opened["visit"])["is_short_visit"])
 
 	def test_no_outcome_is_refused(self):
@@ -372,12 +388,15 @@ class TestCheckOut(VisitFixture):
 		again = self.check_out(opened["visit"])
 		self.assertFalse(again["created"])
 
-	def test_check_out_before_check_in_is_refused(self):
+	def test_a_phone_clock_an_hour_behind_cannot_end_a_visit_before_it_began(self):
+		"""Online, the phone's time is not asked for at all (M13). This used to be refused with
+		"before check-in"; now there is no phone time to be wrong."""
 		opened = self.check_in()
-		with self.assertRaises(frappe.ValidationError) as ctx:
-			self.check_out(opened["visit"],
-			               check_out_time=add_to_date(now_datetime(), minutes=-60))
-		self.assertIn("before check-in", str(ctx.exception))
+		closed = self.check_out(opened["visit"],
+		                        check_out_time=add_to_date(now_datetime(), minutes=-60))
+		out = frappe.db.get_value("FieldMate Visit", opened["visit"], "check_out_time")
+		self.assertLess(abs((out - now_datetime()).total_seconds()), 120)
+		self.assertGreaterEqual(closed["duration_minutes"], 0)
 
 	def test_a_visit_cannot_be_submitted_unfinished(self):
 		opened = self.check_in()
@@ -835,6 +854,119 @@ class TestOfflineVisit(ChecklistFixture):
 		self.assertEqual(answer.answer, "Yes")
 		self.assertIsNone(answer.template)
 		self.assertFalse(answer.is_required)
+
+
+class TestThePhoneClockIsBounded(ChecklistFixture):
+	"""Phase 10 M13: check-in and check-out times came from the phone, so a rep could set the
+	clock back and turn a two-minute stop into a full-length visit."""
+
+	# Borrowed, not inherited: inheriting would run every offline test a second time.
+	push = TestOfflineVisit.push
+	offline_visit = TestOfflineVisit.offline_visit
+	result_of = TestOfflineVisit.result_of
+
+	def pushed(self, **overrides):
+		data = self.offline_visit(**overrides)
+		data["day"] = self.day_started_minutes_ago(60)
+		row = self.result_of(self.push({**data, "docstatus": 1}))
+		self.assertEqual(row["status"], "created", row)
+		self.track("FieldMate Visit", row["name"])
+		return frappe.get_doc("FieldMate Visit", row["name"])
+
+	def day_started_minutes_ago(self, minutes):
+		from fieldmate.services import day as day_service
+
+		day = day_service.current(self.rep.name)["day"]
+		frappe.db.set_value("FieldMate Day", day, "start_time",
+		                    add_to_date(now_datetime(), minutes=-minutes), update_modified=False)
+		return day
+
+	def test_online_the_server_clock_decides(self):
+		opened = self.check_in(check_in_time=add_to_date(now_datetime(), hours=-2))
+		stamped = frappe.db.get_value("FieldMate Visit", opened["visit"], "check_in_time")
+		self.assertLess(abs((stamped - now_datetime()).total_seconds()), 120,
+		                "an online check-in two hours back would be a two-hour visit")
+
+	def test_honest_offline_times_are_kept_exactly(self):
+		came = add_to_date(now_datetime(), minutes=-30)
+		went = add_to_date(now_datetime(), minutes=-5)
+		visit = self.pushed(check_in_time=came, check_out_time=went)
+		self.assertEqual(visit.check_in_time.replace(microsecond=0), came.replace(microsecond=0))
+		self.assertEqual(visit.duration_minutes, 25)
+		self.assertFalse(visit.clock_corrected)
+
+	def test_a_time_in_the_future_is_brought_back_to_now(self):
+		visit = self.pushed(check_in_time=add_to_date(now_datetime(), minutes=-10),
+		                    check_out_time=add_to_date(now_datetime(), hours=3))
+		self.assertLess(abs((visit.check_out_time - now_datetime()).total_seconds()), 120)
+		self.assertLessEqual(visit.duration_minutes, 11)
+		self.assertTrue(visit.clock_corrected)
+
+	def test_a_visit_cannot_begin_before_the_day_did(self):
+		visit = self.pushed(check_in_time=add_to_date(now_datetime(), hours=-5),
+		                    check_out_time=now_datetime())
+		began = frappe.db.get_value("FieldMate Day", visit.day, "start_time")
+		self.assertEqual(visit.check_in_time, began)
+		self.assertLessEqual(visit.duration_minutes, 61)
+		self.assertTrue(visit.clock_corrected)
+
+	def test_leaving_before_arriving_is_corrected_not_refused(self):
+		"""Refused, it is a day's work stuck in a conflict queue over a clock."""
+		visit = self.pushed(check_in_time=add_to_date(now_datetime(), minutes=-10),
+		                    check_out_time=add_to_date(now_datetime(), minutes=-40))
+		self.assertEqual(visit.check_out_time, visit.check_in_time)
+		self.assertEqual(visit.duration_minutes, 0)
+		self.assertTrue(visit.is_short_visit)
+		self.assertTrue(visit.clock_corrected)
+
+	def test_the_phone_cannot_clear_the_flag_itself(self):
+		visit = self.pushed(check_in_time=add_to_date(now_datetime(), minutes=-10),
+		                    check_out_time=add_to_date(now_datetime(), hours=3),
+		                    clock_corrected=0)
+		self.assertTrue(visit.clock_corrected)
+
+
+class TestAFailedPushTellsThePhoneNothingInternal(ChecklistFixture):
+	"""Phase 10 M12: a record that failed for any reason sent `str(e)` to the phone - for a
+	database error that is SQL, table and column names."""
+
+	push = TestOfflineVisit.push
+	offline_visit = TestOfflineVisit.offline_visit
+	result_of = TestOfflineVisit.result_of
+
+	def test_a_database_error_reaches_the_phone_as_a_plain_sentence(self):
+		from unittest.mock import patch
+
+		import pymysql
+		from frappe.model.document import Document
+
+		leak = "(1054, \"Unknown column 'secret_col' in 'field list'\") SELECT * FROM `tabFieldMate Visit`"
+		real_insert = Document.insert
+
+		def insert(doc, *args, **kwargs):
+			if doc.doctype == "FieldMate Visit":
+				raise pymysql.err.OperationalError(leak)
+			return real_insert(doc, *args, **kwargs)
+
+		with patch.object(Document, "insert", autospec=True, side_effect=insert):
+			row = self.result_of(self.push({**self.offline_visit(), "docstatus": 1}))
+
+		self.assertEqual(row["status"], "conflict")
+		self.assertNotIn("secret_col", row["message"])
+		self.assertNotIn("tab", row["message"])
+		self.assertIn("kept for your manager", row["message"])
+		self.track("FieldMate Sync Conflict", row["conflict"])
+		kept = frappe.db.get_value("FieldMate Sync Conflict", row["conflict"], "resolution_notes")
+		self.assertIn("secret_col", kept, "whoever fixes it still needs the real error")
+
+	def test_a_reason_meant_for_the_rep_still_reaches_them(self):
+		self.assertEqual(
+			sync_service.phone_message(frappe.ValidationError("Choose a reason for the missed order.")),
+			"Choose a reason for the missed order.")
+		self.assertEqual(
+			sync_service.phone_message(frappe.ValidationError("<b>Outlet</b> is required")),
+			"Outlet is required")
+		self.assertIn("kept for your manager", sync_service.phone_message(KeyError("check_in_time")))
 
 
 class TestChecklistForms(ChecklistFixture):

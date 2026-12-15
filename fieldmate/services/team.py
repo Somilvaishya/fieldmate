@@ -337,10 +337,31 @@ def update_member(field_user: str, payload: dict, user: str | None = None) -> di
 		frappe.throw(frappe._("{0} cannot be this rep's manager.").format(changes["reports_to"]),
 		             frappe.PermissionError)
 
+	if changes.get("distributor") and changes["distributor"] != doc.distributor:
+		_assert_distributor_in_reach(changes["distributor"], options["territory"])
+
 	doc.update(changes)
 	doc.flags.ignore_permissions = True
 	doc.save()
 	return member(field_user, user)
+
+
+def _assert_distributor_in_reach(distributor: str, territories: list[str]) -> None:
+	"""A manager may give a rep a distributor from their own territories, and only a real one.
+
+	Any Customer name was accepted, so a manager could tie their rep - and through the rep every
+	new shop and order - to a depot in somebody else's region, or to a customer that is no
+	distributor at all (Phase 10 L9).
+	"""
+	row = frappe.db.get_value("Customer", distributor, ["territory", "disabled"], as_dict=True)
+	if not row or cint(row.disabled):
+		frappe.throw(frappe._("{0} is not an active customer.").format(distributor))
+	if frappe.get_meta("Customer").has_field("fm_tier") and not frappe.db.get_value(
+			"Customer", distributor, "fm_tier"):
+		frappe.throw(frappe._("{0} is not set up as a distributor.").format(distributor))
+	if row.territory not in territories:
+		frappe.throw(frappe._("{0} is outside your territory.").format(distributor),
+		             frappe.PermissionError)
 
 
 def cancel_order(order: str, reason: str | None = None, user: str | None = None) -> dict:

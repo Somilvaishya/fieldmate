@@ -171,6 +171,8 @@ permission_query_conditions = {
 	# Which shops a rep walks, on which day. A rep read every colleague's plan, a manager every
 	# team's (Phase 10).
 	"FieldMate Journey Plan": "fieldmate.services.field_user.journey_plan_query",
+	# Which shops a rep sold to and what each was given - a rep read every colleague's (L3).
+	"FieldMate Scheme Ledger": "fieldmate.services.field_user.scheme_ledger_query",
 }
 
 # A rep's territory is a Territory User Permission, and a user with none is not filtered at all.
@@ -191,6 +193,7 @@ has_permission = {
 	"FieldMate Visit": "fieldmate.services.field_user.team_row_permission",
 	"FieldMate Device Registry": "fieldmate.services.field_user.device_permission",
 	"FieldMate Journey Plan": "fieldmate.services.field_user.team_row_permission",
+	"FieldMate Scheme Ledger": "fieldmate.services.field_user.own_row_permission",
 }
 
 # DocType Class

@@ -174,7 +174,9 @@ def bootstrap(**kwargs):
 			"sales_mode": settings_service.resolve_sales_mode(
 				field_user_service.for_user()
 			),
-			"versions": compat.version_report(),
+			# Which Frappe, ERPNext and HRMS releases the site runs is a map of which published
+			# bugs it still has. The phone never reads it; only the office is sent it (L12).
+			"versions": compat.version_report() if "System Manager" in frappe.get_roles() else None,
 			"syncable": _syncable_manifest(),
 		}
 	)

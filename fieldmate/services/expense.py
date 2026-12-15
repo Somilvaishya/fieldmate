@@ -89,7 +89,7 @@ def create(payload: dict, field_user: str | None = None) -> dict:
 
     uuid = payload.get("client_uuid")
     if uuid:
-        existing = frappe.db.get_value("FieldMate Expense Claim", {"client_uuid": uuid}, "name")
+        existing = field_user_service.replay_of("FieldMate Expense Claim", uuid)
         if existing:
             return summarise(existing)
 
