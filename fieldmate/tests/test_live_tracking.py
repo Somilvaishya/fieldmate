@@ -163,6 +163,7 @@ class TestRoadMatching(FieldUserFixture):
 		super().setUp()
 		frappe.cache().delete_value(road_snap.DOWN_KEY)
 		frappe.cache().delete_value(road_snap._limit_key("https://osrm.test"))
+		frappe.cache().delete_value(road_snap._radius_key("https://osrm.test"))
 		for size in (road_snap.MAX_POINTS, 3):
 			for chunk in road_snap.chunks(road_snap.thin(self.ROAD), size):
 				frappe.cache().delete_value(road_snap._cache_key("https://osrm.test", chunk))
@@ -211,6 +212,45 @@ class TestRoadMatching(FieldUserFixture):
 			snapped = road_snap.snap([self.ROAD])
 		self.assertFalse(snapped["complete"])
 		self.assertEqual(road_snap.limit("https://osrm.test"), road_snap.MIN_POINTS)
+
+	def test_a_poor_fix_never_asks_for_a_wider_search_than_the_public_server_takes(self):
+		# tester1, 15 Dec: one fix at 56 m went as radius 50, the public server refused the
+		# request, and the rest of the day was drawn straight.
+		poor = [list(p) for p in self.ROAD]
+		poor[2][3] = 56
+		poor[3][3] = None
+		self.assertEqual(road_snap.radiuses("https://osrm.test", poor),
+		                 [10, 10, road_snap.MAX_RADIUS_M, road_snap.DEFAULT_RADIUS_M, 10, 10])
+		self.assertLess(road_snap.MAX_RADIUS_M, 45)
+
+	def test_a_radius_refusal_shrinks_the_radius_not_the_window(self):
+		too_wide = MagicMock(status_code=400)
+		too_wide.json.return_value = {"code": "TooBig",
+		                              "message": "Radius search size is too large for map matching."}
+		bend = [[28.6100, 77.2000], [28.6110, 77.2004], [28.6125, 77.2000]]
+		with _settings(road_snap_server="https://osrm.test"), \
+				patch("requests.get", side_effect=[too_wide, _osrm_ok(bend)]) as get:
+			first = road_snap.snap([self.ROAD])
+			self.assertFalse(first["complete"])
+			self.assertEqual(road_snap.limit("https://osrm.test"), road_snap.MAX_POINTS)
+			self.assertEqual(road_snap.radius_cap("https://osrm.test"), road_snap.MAX_RADIUS_M // 2)
+			second = road_snap.snap([self.ROAD])
+		self.assertEqual(second["segments"][0], bend)
+		self.assertTrue(second["complete"])
+		self.assertEqual(get.call_count, 2)
+
+	def test_a_refusal_at_the_smallest_size_is_drawn_straight_for_good(self):
+		too_wide = MagicMock(status_code=400)
+		too_wide.json.return_value = {"code": "TooBig", "message": "Radius search size is too large"}
+		frappe.cache().set_value(road_snap._radius_key("https://osrm.test"), road_snap.MIN_RADIUS_M,
+		                         expires_in_sec=60)
+		with _settings(road_snap_server="https://osrm.test"), \
+				patch("requests.get", return_value=too_wide) as get:
+			first = road_snap.snap([self.ROAD])
+			second = road_snap.snap([self.ROAD])
+		self.assertTrue(first["complete"])
+		self.assertEqual(second["segments"][0], [p[:2] for p in self.ROAD])
+		self.assertEqual(get.call_count, 1)
 
 	def test_switched_off(self):
 		with _settings(snap_trail_to_roads=0), patch("requests.get") as get:
