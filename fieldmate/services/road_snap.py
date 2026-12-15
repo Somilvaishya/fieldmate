@@ -37,6 +37,13 @@ MAX_POINTS = 100
 PUBLIC_SERVER = "router.project-osrm.org"
 PUBLIC_MAX_POINTS = 10
 MIN_POINTS = 5
+# How far OSRM may move a fix to find its road: the fix's own accuracy, between these. The public
+# server refuses a search radius of 45 m or more for the whole request ("Radius search size is too
+# large", also code TooBig - measured 15 Dec 2026, 40 m matched). One poor fix at 56 m once left a
+# rep's whole day drawn straight. A server that refuses a radius is remembered as allowing half.
+MAX_RADIUS_M = 40
+MIN_RADIUS_M = 10
+DEFAULT_RADIUS_M = 20
 # Points closer than this to the last one kept add nothing to the road shape - a rep standing in a
 # shop produces dozens - and only use up the window.
 THIN_M = 15
@@ -97,6 +104,21 @@ def limit(server: str) -> int:
 	return PUBLIC_MAX_POINTS if PUBLIC_SERVER in server else MAX_POINTS
 
 
+def _radius_key(server: str) -> str:
+	return "fieldmate_snap_radius::" + hashlib.sha1(server.encode()).hexdigest()
+
+
+def radius_cap(server: str) -> int:
+	"""The widest search radius, in metres, this server takes for one fix."""
+	return cint(_get(_radius_key(server))) or MAX_RADIUS_M
+
+
+def radiuses(server: str, chunk: list[list]) -> list[int]:
+	cap = radius_cap(server)
+	return [min(cap, max(MIN_RADIUS_M, cint(p[3]) if len(p) > 3 and p[3] else DEFAULT_RADIUS_M))
+	        for p in chunk]
+
+
 def _straight(points) -> list[list[float]]:
 	return [[flt(p[0]), flt(p[1])] for p in points]
 
@@ -146,7 +168,7 @@ def match(server: str, chunk: list[list], budget: dict) -> list[list[float]] | N
 		"tidy": "true",
 		"gaps": "split",
 		# How far each fix may be moved onto a road: its own reported accuracy, within reason.
-		"radiuses": ";".join(str(min(50, max(10, cint(p[3]) if len(p) > 3 else 20))) for p in chunk),
+		"radiuses": ";".join(map(str, radiuses(server, chunk))),
 	}
 	stamps = _timestamps(chunk)
 	if stamps:
@@ -165,10 +187,24 @@ def match(server: str, chunk: list[list], budget: dict) -> list[list[float]] | N
 		_mark_down()
 		return None
 	if data.get("code") == "TooBig":
-		# Not an answer about this stretch: the window was too wide for this server. Remember a
-		# smaller one and leave the stretch unanswered, so the next refresh asks again in pieces.
-		smaller = max(MIN_POINTS, len(chunk) // 2)
-		frappe.cache().set_value(_limit_key(server), smaller, expires_in_sec=CACHE_TTL_S)
+		# Not an answer about this stretch: the request was too big for this server - too many
+		# points, or too wide a search round a poor fix. OSRM uses one code for both; the message
+		# tells them apart. Remember a smaller size and leave the stretch unanswered, so the next
+		# refresh asks again. Already at the smallest, there is nothing left to shrink: draw it
+		# straight for good rather than ask the same question on every refresh.
+		if "radius" in str(data.get("message") or "").lower():
+			cap = radius_cap(server)
+			if cap <= MIN_RADIUS_M:
+				frappe.cache().set_value(key, [], expires_in_sec=CACHE_TTL_S)
+				return None
+			frappe.cache().set_value(_radius_key(server), max(MIN_RADIUS_M, cap // 2),
+			                         expires_in_sec=CACHE_TTL_S)
+		else:
+			if len(chunk) <= MIN_POINTS:
+				frappe.cache().set_value(key, [], expires_in_sec=CACHE_TTL_S)
+				return None
+			frappe.cache().set_value(_limit_key(server), max(MIN_POINTS, len(chunk) // 2),
+			                         expires_in_sec=CACHE_TTL_S)
 		budget["left"] = 0
 		return None
 
