@@ -173,7 +173,7 @@ def import_outlets(rows: list[dict], dry_run: bool = False) -> dict:
 			result["created"].append({"row": index, "name": doc.name})
 		except Exception as e:
 			# Anything validation did not foresee still reports as a row, not a stack trace.
-			result["errors"].append({"row": index, "column": "", "message": str(e)[:200]})
+			result["errors"].append({"row": index, "column": "", "message": _row_failure(e)})
 			result["valid"] -= 1
 			result["failed"] += 1
 
@@ -220,8 +220,20 @@ def import_beats(rows: list[dict], dry_run: bool = False) -> dict:
 			doc.insert(ignore_permissions=True)
 			result["created"].append({"row": index, "name": doc.name})
 		except Exception as e:
-			fail(str(e)[:200])
+			fail(_row_failure(e))
 
 	result["failed"] = len({e["row"] for e in result["errors"]})
 	result["valid"] = result["total"] - cint(result["failed"])
 	return result
+
+
+def _row_failure(e: Exception) -> str:
+	"""What the person importing is told about a row that failed (Phase 10 L7).
+
+	A validation message is theirs to act on. Anything else was `str(e)` - SQL, table and column
+	names - and is now logged for the office instead.
+	"""
+	from fieldmate.services.sync import user_message
+
+	return user_message(e, "FieldMate import row") or frappe._(
+		"This row could not be saved. Check it, or send the file to the office.")

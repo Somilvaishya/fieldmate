@@ -32,8 +32,7 @@ def _register(device_uuid: str, **kwargs):
 	if name:
 		device = frappe.get_doc("FieldMate Device Registry", name)
 		if device.user != frappe.session.user:
-			# A handset changing hands is a real event; re-point it rather than refuse.
-			device.user = frappe.session.user
+			_hand_over(device)
 
 		# Deregistering is what somebody does to a handset that has been lost or handed back.
 		# This used to set it straight back to Active on the next login, which meant the control
@@ -61,6 +60,36 @@ def _register(device_uuid: str, **kwargs):
 
 	device.save(ignore_permissions=True)
 	return device
+
+
+# A handset its rep used this recently is still theirs. Long enough to cover a working day and
+# the evening sync after it; short enough that a phone handed on the next morning just works.
+HANDOVER_QUIET_HOURS = 12
+
+
+def _hand_over(device) -> None:
+	"""Move a handset to whoever is signing in on it - unless its rep is still using it.
+
+	A handset changing hands is a real event, and re-pointing it used to be unconditional. That
+	let anybody who learned a colleague's device id - it is stored on every visit they make -
+	take the device record over and log them out of sync (Phase 10 L1). Now a device in use
+	today stays with its rep; a quiet one moves, and the office can always move one by hand.
+	The move is written on the record, so a handset that wanders between reps is visible.
+	"""
+	from frappe.utils import add_to_date, get_datetime, now_datetime
+
+	office = frappe.has_permission("FieldMate Device Registry", "write")
+	seen = device.last_seen_on or device.registered_on
+	recent = seen and get_datetime(seen) > add_to_date(now_datetime(), hours=-HANDOVER_QUIET_HOURS)
+	if recent and not office:
+		raise FieldMateError(
+			Err.DEVICE_MISMATCH,
+			frappe._("This phone is in use by another rep today. Ask the office to hand it over to you."),
+		)
+
+	note = f"{now_datetime():%Y-%m-%d %H:%M} handed over from {device.user} to {frappe.session.user}"
+	device.notes = ((device.notes or "") + "\n" + note).strip()
+	device.user = frappe.session.user
 
 
 @frappe.whitelist()
@@ -115,14 +144,15 @@ def status(batch_uuid: str | None = None, **kwargs):
 @frappe.whitelist(methods=["POST"])
 @endpoint()
 def resolve_conflict(name: str | None = None, resolution: str | None = None, notes: str | None = None, **kwargs):
-	"""Apply a human decision to a conflict. Never called automatically."""
-	valid = ("Keep Client", "Keep Server", "Merged", "Discarded")
+	"""Apply a human decision to a conflict. Never called automatically.
+
+	The same decision as the manager's phone (`team.resolve_conflict`), not a second copy of it.
+	This one checked only write on the DocType - any rep's conflict in the company, "Keep Client"
+	recorded with nothing re-applied, the original error written over (Phase 10 L2).
+	"""
 	if not name:
 		raise FieldMateError(Err.BAD_REQUEST, "Conflict id is required.")
-	if resolution not in valid:
-		raise FieldMateError(Err.BAD_REQUEST, f"Resolution must be one of: {', '.join(valid)}")
 
-	if not frappe.has_permission("FieldMate Sync Conflict", "write"):
-		raise FieldMateError(Err.PERMISSION_DENIED, "You cannot resolve conflicts.")
+	from fieldmate.services import team as team_service
 
-	return ok(sync_service.resolve_conflict(name, resolution, notes))
+	return ok(team_service.resolve_conflict(name, resolution, notes))

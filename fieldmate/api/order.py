@@ -106,7 +106,7 @@ def approve(order: str, decision: str, remarks: str | None = None):
 
 @frappe.whitelist()
 @endpoint()
-def queue(distributor: str | None = None, status: str | None = None):
+def queue(distributor: str | None = None, status: str | None = None, limit: int = 0, start: int = 0):
 	"""A distributor's order queue — the other end of ADR-023.
 
 	Not a rep-facing call. It is here so the Phase 9 portal and the Desk list view read the same
@@ -135,4 +135,10 @@ def queue(distributor: str | None = None, status: str | None = None):
 	if not distributor:
 		raise FieldMateError(Err.BAD_REQUEST, "Which distributor's queue?")
 
-	return ok({"orders": order_service.for_distributor(distributor, status)})
+	# A depot sees its whole queue; a manager only what their own team sent there (L8).
+	team = None if mine else field_user_service.team_scope()
+	if team is not None:
+		me = field_user_service.for_user()
+		team = team + ([me] if me else [])
+	return ok({"orders": order_service.for_distributor(distributor, status, field_users=team,
+	                                                   limit=limit, start=start)})

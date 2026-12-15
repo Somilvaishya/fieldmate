@@ -101,7 +101,7 @@ def create(payload: dict, field_user: str | None = None) -> dict:
 	# and the rep, told only that it had failed, retyped the cart.
 	uuid = data.get("client_uuid")
 	if uuid:
-		existing = frappe.db.get_value("FieldMate Order", {"client_uuid": uuid}, "name")
+		existing = field_user_service.replay_of("FieldMate Order", uuid)
 		if existing:
 			return summarise(frappe.get_doc("FieldMate Order", existing))
 
@@ -1505,7 +1505,8 @@ def my_bookings(field_user: str | None = None, limit: int = 50, start: int = 0) 
 	return rows
 
 
-def for_distributor(distributor: str, status: str | None = None) -> list[dict]:
+def for_distributor(distributor: str, status: str | None = None, field_users: list | None = None,
+                    limit: int = 0, start: int = 0) -> list[dict]:
 	"""The distributor's queue — the other end of ADR-023's pipe.
 
 	Until the Phase 9 portal ships this is what a Desk list view and the distributor's own report
@@ -1515,13 +1516,24 @@ def for_distributor(distributor: str, status: str | None = None) -> list[dict]:
 	filters = {"distributor": distributor, "docstatus": 1}
 	if status:
 		filters["order_status"] = status
+	# A manager sees the orders their own team routed there, not the depot's whole book - an Area
+	# Manager could read any distributor's queue in the company (Phase 10 L8). A depot's own
+	# session and the company-wide roles get a None scope and see the lot.
+	if field_users is not None:
+		filters["field_user"] = ["in", field_users or ["__nobody__"]]
 	return frappe.get_all(
 		"FieldMate Order",
 		filters=filters,
 		fields=["name", "order_date", "outlet", "field_user", "net_total", "total_qty",
 		        "order_status", "payment_term", "expected_delivery_date", "sent_to_distributor_on"],
 		order_by="sent_to_distributor_on asc",
+		# Paged: a busy depot's book is thousands of rows, and this was every one in one answer.
+		limit_start=max(0, cint(start)),
+		limit_page_length=min(max(1, cint(limit) or QUEUE_PAGE), QUEUE_PAGE),
 	)
+
+
+QUEUE_PAGE = 500
 
 
 def summarise(doc) -> dict:

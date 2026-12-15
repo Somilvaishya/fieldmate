@@ -103,6 +103,11 @@ def rep_month(on_date: str | None = None, from_date: str | None = None,
 	mine = _me()
 	if from_date and to_date:
 		window = (getdate(from_date), getdate(to_date))
+		# The screen steps a month at a time. Any window at all was read, so one call could ask
+		# for ten years of daily snapshots (Phase 10 L15). A quarter is plenty.
+		if window[1] < window[0] or (window[1] - window[0]).days > 92:
+			raise FieldMateError(Err.BAD_REQUEST,
+			                     frappe._("Pick a period of three months or less."))
 	else:
 		anchor = getdate(on_date or nowdate())
 		window = (get_first_day(anchor), get_last_day(anchor))

@@ -636,14 +636,15 @@ def readable_party(party, party_type: str | None = None, user: str | None = None
 		return readable_outlet(party, user)
 
 	name = party if isinstance(party, str) else party.name
+	from fieldmate.services import party as party_service
+
+	# Reach before existence, for the reason `readable_outlet` gives (L10).
+	party_service.assert_reachable(name, user)
 	row = frappe.db.get_value(
 		"Customer", name,
 		["name", "customer_name", "territory", "default_price_list", "disabled"], as_dict=True)
 	if not row:
 		raise frappe.DoesNotExistError(frappe._("That party no longer exists."))
-	from fieldmate.services import party as party_service
-
-	party_service.assert_reachable(row.name, user)
 	if row.disabled:
 		frappe.throw(frappe._("{0} is disabled, so nothing can be ordered on them.")
 		             .format(row.customer_name or name))
@@ -682,9 +683,6 @@ def readable_outlet(outlet, user: str | None = None):
 	user = user or frappe.session.user
 	name = outlet if isinstance(outlet, str) else outlet.name
 
-	if not frappe.db.exists("FieldMate Outlet", name):
-		raise frappe.DoesNotExistError(frappe._("That shop no longer exists."))
-
 	permitted = frappe.get_list(
 		"FieldMate Outlet",
 		filters={"name": name},
@@ -693,10 +691,18 @@ def readable_outlet(outlet, user: str | None = None):
 		ignore_permissions=False,
 		user=user,
 	)
-	if not permitted:
-		raise frappe.PermissionError(frappe._("This shop is not in your territory."))
+	if permitted:
+		return frappe.get_cached_doc("FieldMate Outlet", name)
 
-	return frappe.get_cached_doc("FieldMate Outlet", name)
+	# Permission first, existence second (Phase 10 L10). The other way round, "no longer exists"
+	# for a gap in the series and "not in your territory" for a real shop told a rep which names
+	# were shops - and, walking the series, how many the company has. A rep is told the same thing
+	# either way; somebody who sees every shop is only ever refused one that is really gone.
+	from fieldmate.services import field_user as field_user_service
+
+	if field_user_service.rep_only(user) or frappe.db.exists("FieldMate Outlet", name):
+		raise frappe.PermissionError(frappe._("This shop is not in your territory."))
+	raise frappe.DoesNotExistError(frappe._("That shop no longer exists."))
 
 
 def matching_masters(doctype: str, outlet_doc, on) -> list:

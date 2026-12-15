@@ -221,7 +221,7 @@ def check_in(field_user: str, payload: dict) -> dict:
 	"""Start a visit. Idempotent on client_uuid."""
 	client_uuid = payload.get("client_uuid")
 	if client_uuid:
-		existing = frappe.db.get_value("FieldMate Visit", {"client_uuid": client_uuid}, "name")
+		existing = field_user_service.replay_of("FieldMate Visit", client_uuid)
 		if existing:
 			return {**summarise(frappe.get_doc("FieldMate Visit", existing)), "created": False}
 

@@ -78,6 +78,31 @@ class FieldMateOrder(Document):
 			party_service.assert_reachable(self.customer)
 		elif self.outlet:
 			catalogue_service.readable_outlet(self.outlet)
+		self.hold_the_visit_and_branch_to_the_truth()
+
+	def hold_the_visit_and_branch_to_the_truth(self):
+		"""The visit and the branch named on the order were taken from the phone unchecked
+		(Phase 10 L5). A visit decides which stop an order is rolled up onto and so whose figures
+		it pads; it has to be this rep's own, at this shop, and not cancelled. A branch decides
+		which stock is reserved; it has to be a real one stock can sit in, not a group.
+
+		`tops_up` is already held to the same party and season by `check_top_up`.
+		"""
+		import frappe
+
+		if self.visit:
+			visit = frappe.db.get_value("FieldMate Visit", self.visit,
+			                            ["field_user", "outlet", "docstatus"], as_dict=True)
+			if (not visit or visit.field_user != self.field_user or visit.docstatus == 2
+					or (self.outlet and visit.outlet != self.outlet)):
+				frappe.throw(frappe._("This order names a visit that is not yours at this shop."),
+				             frappe.PermissionError)
+
+		if self.get("location"):
+			is_group = frappe.db.get_value("Location", self.location, "is_group")
+			if is_group is None or int(is_group or 0):
+				frappe.throw(frappe._("{0} is not a branch orders can be booked from.")
+				             .format(self.location))
 
 	def settle_the_party(self):
 		"""Exactly one party, and `party_type` agreeing with it.

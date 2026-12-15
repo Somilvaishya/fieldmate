@@ -74,5 +74,24 @@ def attach_photo(value, filename: str, doctype: str, name: str, fieldname: str,
 	if not value:
 		return None
 	if not is_data_url(value):
-		return value
+		return _own_upload(value, doctype, name)
 	return save_data_url(value, filename, doctype, name, fieldname, max_kb)
+
+
+def _own_upload(path: str, doctype: str, name: str) -> str:
+	"""A path is accepted only if it names a file this user uploaded, or one already on this record.
+
+	Taken as given, a path let a rep point a visit's "evidence" at any file on the site - a
+	colleague's selfie, a private invoice - and the record would then serve it to everybody who
+	can read the visit (Phase 10 L4).
+	"""
+	user = frappe.session.user
+	if user == "Administrator":
+		return path
+	owner, attached_doctype, attached_name = frappe.db.get_value(
+		"File", {"file_url": path}, ["owner", "attached_to_doctype", "attached_to_name"]
+	) or (None, None, None)
+	if owner == user or (attached_doctype == doctype and attached_name == name):
+		return path
+	frappe.throw(frappe._("That photo is not one you took. Take the photo again."),
+	             frappe.PermissionError)

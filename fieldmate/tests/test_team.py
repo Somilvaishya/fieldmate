@@ -129,11 +129,24 @@ class TestTheManagersOwnDay(TeamLine, VisitFixture):
 		super().tearDown()
 
 	def test_a_manager_starts_and_ends_their_own_day(self):
+		from frappe.utils import now_datetime
+
 		from fieldmate.services import day as day_service
 		from fieldmate.tests.test_day import DELHI
 
+		# A selfie the manager really uploaded. A path nobody uploaded is refused (Phase 10 L4),
+		# and `/files/test.jpg` was exactly that: it only worked while any path was believed.
+		selfie = frappe.new_doc("File")
+		selfie.creation = selfie.modified = now_datetime()
+		selfie.owner = self.am.user
+		selfie.name = self.uid("selfie")
+		selfie.file_name = f"{selfie.name}.jpg"
+		selfie.file_url = f"/private/files/{selfie.file_name}"
+		selfie.is_private = 1
+		selfie.db_insert()
+		self.track("File", selfie.name)
 		where = {"latitude": DELHI[0], "longitude": DELHI[1], "accuracy_m": 8,
-		         "selfie": "/files/test.jpg"}
+		         "selfie": selfie.file_url}
 		started = self.as_user(self.am.user, day_service.start, self.am.name, where)
 		self.assertTrue(started["created"])
 		self.assertEqual(frappe.db.get_value("FieldMate Day", started["day"], "field_user"),

@@ -74,7 +74,8 @@ def achievement(as_on: str | None = None):
 @frappe.whitelist()
 @endpoint()
 def my_payouts(limit: int = 12):
-	return ok({"payouts": incentive_service.mine(_me(), limit=int(limit))})
+	# Capped: the rep's own rows, but `limit` came straight off the request (L15).
+	return ok({"payouts": incentive_service.mine(_me(), limit=min(max(1, frappe.utils.cint(limit)), 60))})
 
 
 # --------------------------------------------------------------------------------------
@@ -112,6 +113,9 @@ def recompute(plan: str | None = None, as_on: str | None = None):
 @endpoint()
 def compute_payouts(from_date: str, to_date: str, dry_run: int = 0):
 	_assert_can("FieldMate Incentive Payout", "create")
+	# The answer is every rep's earnings for the period. Creating payouts implied reading them,
+	# but nothing checked it (Phase 10 L14) - now both are.
+	_assert_can("FieldMate Incentive Payout", "read")
 	return ok(incentive_service.compute_period(from_date, to_date,
 	                                           dry_run=bool(frappe.utils.cint(dry_run))))
 

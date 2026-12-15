@@ -217,12 +217,24 @@ def phone_message(e: Exception) -> str:
 	carries table and column names, SQL and paths, which SECURITY.md keeps off the phone (Phase 10
 	M12). The full text is still kept on the server, in the conflict record, for whoever fixes it.
 	"""
+	# Not the rep's to fix, so nothing on the phone can say what went wrong.
+	return user_message(e) or frappe._("This could not be saved. It is kept for your manager to look at.")
+
+
+def user_message(e: Exception, log_title: str | None = None) -> str | None:
+	"""The text of an error written for a person, or None if it was not written for anybody.
+
+	The rule `phone_message` applies, for every other screen that shows a failure per row - the
+	distributor's bulk actions and the importer (Phase 10 L7). With `log_title`, an error that
+	is not shown is written to the Error Log instead, so it is not simply lost.
+	"""
 	if isinstance(e, frappe.ValidationError):
 		text = strip_html_tags(str(e)).strip()
 		if text:
 			return text[:200]
-	# Not the rep's to fix, so nothing on the phone can say what went wrong.
-	return frappe._("This could not be saved. It is kept for your manager to look at.")
+	if log_title:
+		frappe.log_error(title=log_title)
+	return None
 
 
 def _apply_close(entry, data: dict, client_uuid: str, base: dict, resolved: dict,
@@ -330,16 +342,6 @@ def record_conflict(batch, device, user, doctype, client_uuid, conflict_type, pa
 	return conflict.name
 
 
-def resolve_conflict(name: str, resolution: str, notes: str | None = None) -> dict:
-	conflict = frappe.get_doc("FieldMate Sync Conflict", name)
-	conflict.resolution = resolution
-	conflict.status = "Discarded" if resolution == "Discarded" else "Resolved"
-	if notes:
-		conflict.resolution_notes = notes
-	conflict.save()
-	return {"name": conflict.name, "status": conflict.status, "resolution": conflict.resolution}
-
-
 # --------------------------------------------------------------------------------------
 # batch bookkeeping
 # --------------------------------------------------------------------------------------
@@ -429,7 +431,11 @@ def _batch_summary(batch, replayed: bool = False) -> dict:
 
 
 def batch_status(batch_uuid: str) -> dict:
-	name = frappe.db.get_value("FieldMate Sync Batch", {"batch_uuid": batch_uuid}, "name")
-	if not name:
+	# Only the caller's own batch (Phase 10 L13). Somebody else's answers "Unknown", exactly like
+	# one that never arrived, so a batch id says nothing about whose it is.
+	name, owner = frappe.db.get_value("FieldMate Sync Batch", {"batch_uuid": batch_uuid},
+	                                  ["name", "user"]) or (None, None)
+	if not name or (owner != frappe.session.user
+	                and not frappe.has_permission("FieldMate Sync Batch", "write")):
 		return {"batch_uuid": batch_uuid, "status": "Unknown"}
 	return _batch_summary(frappe.get_doc("FieldMate Sync Batch", name))

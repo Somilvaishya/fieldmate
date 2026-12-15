@@ -54,6 +54,24 @@ def for_user(user: str | None = None) -> str | None:
 	return frappe.db.get_value("FieldMate Field User", {"user": user}, "name")
 
 
+def replay_of(doctype: str, client_uuid: str | None) -> str | None:
+	"""The record an earlier push of this id already made - if this login made it.
+
+	A retried create comes back as itself; that is what makes the outbox safe. But the answer
+	went to anybody who sent the id, so a rep holding a colleague's id read back their visit or
+	order (Phase 10 L6). Somebody else's id is refused as taken, and says nothing about whose.
+	"""
+	if not client_uuid:
+		return None
+	row = frappe.db.get_value(doctype, {"client_uuid": client_uuid}, ["name", "owner"], as_dict=True)
+	if not row:
+		return None
+	if row.owner != frappe.session.user and frappe.session.user != "Administrator":
+		frappe.throw(frappe._("That record id is already in use. Start this again."),
+		             frappe.PermissionError)
+	return row.name
+
+
 def get(user: str | None = None):
 	name = for_user(user)
 	return frappe.get_doc("FieldMate Field User", name) if name else None
@@ -395,6 +413,16 @@ def _logins_of(people: list[str]) -> list[str]:
 
 def day_query(user: str | None = None) -> str:
 	return team_rows_query("FieldMate Day", user)
+
+
+def scheme_ledger_query(user: str | None = None) -> str:
+	"""A rep's own scheme benefits; every manager the lot.
+
+	A rep could list every colleague's ledger rows - which shops they sell to and what each was
+	given (Phase 10 L3). Managers keep the full view, the way they do for targets: claims to a
+	distributor are built from these rows across reps, and an unowned row is a real one.
+	"""
+	return own_rows_query("FieldMate Scheme Ledger", user)
 
 
 def visit_query(user: str | None = None) -> str:
