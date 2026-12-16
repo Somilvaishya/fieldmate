@@ -1,3 +1,5 @@
+from fieldmate.compat import desk_tile_route
+
 app_name = "fieldmate"
 app_title = "FieldMate"
 app_publisher = "somilvaishya"
@@ -16,7 +18,9 @@ add_to_apps_screen = [
 		"name": "fieldmate",
 		"logo": "/assets/fieldmate/images/fieldmate-logo.png",
 		"title": "FieldMate",
-		"route": "/app/fieldmate",
+		# "/app/fieldmate" on v15. On v16 a page that sends each person where they belong - see
+		# `compat.desk_tile_route`.
+		"route": desk_tile_route(),
 		"has_permission": "fieldmate.permissions.check_app_permission",
 	}
 ]

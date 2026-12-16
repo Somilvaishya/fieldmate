@@ -161,7 +161,13 @@ class TestTheAppsScreen(FieldUserFixture):
 		self.assertTrue(os.path.isfile(path), path)
 
 	def test_the_tile_opens_the_workspace(self):
-		self.assertEqual(self.entry()["route"], "/app/fieldmate")
+		"""Straight to it on v15. On v16 through `/fieldmate-open`, which sends a desk user to the
+		same workspace and anybody else where they belong."""
+		from fieldmate import compat
+		from fieldmate.permissions import landing_path
+
+		self.assertEqual(self.entry()["route"], compat.desk_tile_route())
+		self.assertEqual(landing_path("Administrator"), "/app/fieldmate")
 
 	def test_a_desk_user_with_fieldmate_sees_the_tile(self):
 		frappe.set_user(self.make_user(role="FieldMate Sales Head"))

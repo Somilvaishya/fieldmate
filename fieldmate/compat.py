@@ -16,6 +16,7 @@ importing an ERPNext helper — fewer imports is fewer things that can move in a
 
 from __future__ import annotations
 
+import inspect
 from functools import lru_cache
 
 import frappe
@@ -132,6 +133,25 @@ def aggregate(function: str, field: str, alias: str):
 	if _takes_function_dicts():
 		return {function.upper(): field, "as": alias}
 	return f"{function.lower()}({field}) as {alias}"
+
+
+def desk_tile_route() -> str:
+	"""Where FieldMate's apps-screen tile points - and so where a login with it as the default app
+	ends up.
+
+	v15's `get_default_path` is handed the apps this person can see and answers only from those,
+	so a depot, who sees none of ours, falls through to its role home page. v16's takes no list
+	and answers with the default app's route regardless. Probed by that signature, not by version.
+	On v16 the tile goes through a page that sends each person where they belong; on v15 it stays
+	exactly as it was.
+	"""
+	from frappe import apps
+
+	from fieldmate.permissions import OPEN_ROUTE
+
+	if "apps" in inspect.signature(apps.get_default_path).parameters:
+		return "/app/fieldmate"
+	return OPEN_ROUTE
 
 
 def version_report() -> dict:

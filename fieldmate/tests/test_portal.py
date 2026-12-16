@@ -997,12 +997,75 @@ class TestThePortalPagesActuallyRender(PortalFixture):
 
 	def test_another_apps_open_tile_does_not_take_the_depot_there(self):
 		"""An app whose tile has no permission check sent a depot to /excom after login."""
+		import inspect
+		from unittest.mock import patch
+
 		from frappe.apps import get_default_path
 
+		from fieldmate import compat
+		from fieldmate.permissions import landing_path
+
+		other = [{"name": "excom", "route": "/excom"}]
 		self.assertEqual(frappe.db.get_value("User", self.depot.user, "default_app"), "fieldmate")
 		frappe.set_user(self.depot.user)
 		try:
-			self.assertIsNone(get_default_path(apps=[{"name": "excom", "route": "/excom"}]))
+			if "apps" in inspect.signature(get_default_path).parameters:
+				# v15 takes the list of apps it should choose from, and answers only from them -
+				# FieldMate's tile is not the depot's, so the answer is empty and Frappe falls
+				# through to the role home page, /distributor.
+				self.assertIsNone(get_default_path(apps=other))
+			else:
+				# v16 builds that list itself, so stand in for it, and answers with the default
+				# app's route whoever is asking. That route is a page that asks who has arrived.
+				with patch("frappe.apps.get_apps", return_value=other):
+					path = get_default_path()
+				self.assertEqual(path, compat.desk_tile_route())
+				self.assertNotIn("/app/", path)
+				self.assertEqual(landing_path(self.depot.user), "/distributor")
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_the_tile_points_where_this_hosts_default_path_will_not_misdirect_it(self):
+		"""v15 keeps the route it always had; v16 gets the page."""
+		import inspect
+
+		from frappe.apps import get_default_path
+
+		from fieldmate import compat
+
+		on_v15 = "apps" in inspect.signature(get_default_path).parameters
+		self.assertEqual(compat.desk_tile_route(), "/app/fieldmate" if on_v15 else "/fieldmate-open")
+		tile = frappe.get_hooks("add_to_apps_screen", app_name="fieldmate")[0]
+		self.assertEqual(tile["route"], compat.desk_tile_route())
+
+	def test_the_open_page_sends_each_person_where_they_belong(self):
+		from fieldmate.permissions import landing_path
+
+		self.assertEqual(landing_path(self.depot.user), "/distributor")
+		self.assertEqual(landing_path("Administrator"), "/app/fieldmate")
+		self.assertEqual(landing_path("Guest"), "/login?redirect-to=/fieldmate-open")
+
+	def test_a_phone_user_who_is_not_a_depot_lands_on_the_phone_app(self):
+		from fieldmate.permissions import landing_path
+
+		email = f"fm-phone-{frappe.generate_hash(length=6)}@example.com"
+		frappe.get_doc({
+			"doctype": "User", "email": email, "first_name": "Phone",
+			"user_type": "Website User", "send_welcome_email": 0,
+		}).insert(ignore_permissions=True)
+		self.assertEqual(landing_path(email), "/fieldmate")
+
+	def test_the_open_page_redirects_and_renders_nothing(self):
+		"""The page is a www route. Opening it as a depot must raise Frappe's redirect to the portal,
+		not render a template and not throw."""
+		import importlib
+
+		page = importlib.import_module("fieldmate.www.fieldmate_open")
+		frappe.set_user(self.depot.user)
+		try:
+			with self.assertRaises(frappe.Redirect):
+				page.get_context(frappe._dict())
+			self.assertEqual(frappe.flags.redirect_location, "/distributor")
 		finally:
 			frappe.set_user("Administrator")
 
