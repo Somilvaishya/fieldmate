@@ -302,6 +302,12 @@ class TestFillingFromTheMasters(FieldUserFixture):
 	def _drop_company(self, name):
 		frappe.db.rollback()
 		try:
+			# HRMS adds a row for every new company to each Expense Claim Type, and deleting the
+			# company leaves it behind. v16 checks every row when the next company saves a claim
+			# type, so one stale row made every later company in the run fail with "Could not
+			# find Company". v15 never looked, which is why this went unnoticed.
+			if frappe.db.table_exists("Expense Claim Account"):
+				frappe.db.delete("Expense Claim Account", {"company": name})
 			frappe.delete_doc("Company", name, force=True, ignore_permissions=True)
 			frappe.db.commit()
 		except Exception:
