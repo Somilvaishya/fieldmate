@@ -17,6 +17,7 @@ import json
 import frappe
 from frappe.utils import cint, flt, get_datetime, getdate, now_datetime, today
 
+from fieldmate import compat
 from fieldmate.services import field_user as field_user_service
 
 # How fresh a fix has to be for the rep to count as live. The phone sends one within about a
@@ -125,7 +126,8 @@ def reps(user: str | None = None, field_user: str | None = None,
 	for v in frappe.get_all(
 			"FieldMate Visit",
 			filters={"field_user": ["in", names], "visit_date": today(), "docstatus": ["<", 2]},
-			fields=["field_user", "count(name) as visits", "sum(order_value) as ordered"],
+			fields=["field_user", compat.aggregate("count", "name", "visits"),
+		        compat.aggregate("sum", "order_value", "ordered")],
 			group_by="field_user"):
 		done[v.field_user] = v
 
@@ -180,7 +182,8 @@ def _reps_on(user: str | None, field_user: str | None, territory: str | None, on
 	done = {v.field_user: v for v in frappe.get_all(
 		"FieldMate Visit",
 		filters={"field_user": ["in", names], "visit_date": on, "docstatus": ["<", 2]},
-		fields=["field_user", "count(name) as visits", "sum(order_value) as ordered"],
+		fields=["field_user", compat.aggregate("count", "name", "visits"),
+		        compat.aggregate("sum", "order_value", "ordered")],
 		group_by="field_user")}
 	last_fix = {}
 	for t in frappe.get_all("FieldMate Location Trail",
@@ -307,7 +310,8 @@ def outlets(south: float, west: float, north: float, east: float,
 				"FieldMate Visit",
 				filters={"outlet": ["in", [r.name for r in rows]], "visit_date": on,
 				         "docstatus": ["<", 2]},
-				fields=["outlet", "min(check_in_time) as first_in"], group_by="outlet"):
+				fields=["outlet", compat.aggregate("min", "check_in_time", "first_in")],
+				group_by="outlet"):
 			visited[v.outlet] = str(v.first_in) if v.first_in else ""
 	for r in rows:
 		r["visited_today"] = r.name in visited

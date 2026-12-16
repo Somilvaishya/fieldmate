@@ -24,6 +24,8 @@ from __future__ import annotations
 import frappe
 from frappe.utils import cint
 
+from fieldmate import compat
+
 # What a screen gets when it asks for nothing in particular.
 DEFAULT_LIMIT = 50
 
@@ -63,7 +65,7 @@ def count(doctype: str, filters=None, or_filters=None, user: str | None = None) 
 		doctype,
 		filters=filters or {},
 		or_filters=or_filters,
-		fields=["count(name) as total"],
+		fields=[compat.aggregate("count", "name", "total")],
 		user=user or frappe.session.user,
 		ignore_permissions=False,
 	)
@@ -96,7 +98,7 @@ def page(doctype: str, fields: list, filters=None, or_filters=None, order_by: st
 	else:
 		rows = frappe.get_all(doctype, fields=fields, order_by=order_by, limit_start=start,
 		                      limit_page_length=limit, **common)
-		got = frappe.get_all(doctype, fields=["count(name) as total"], **common)
+		got = frappe.get_all(doctype, fields=[compat.aggregate("count", "name", "total")], **common)
 		total = cint(got[0].get("total")) if got else 0
 
 	return rows, total
