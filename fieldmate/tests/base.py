@@ -1,5 +1,13 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase
+
+try:
+	# v16. The test runner files a class under "integration" only if it derives from this, and
+	# only integration classes get the `before_tests` hook - so on v16 a class built on the old
+	# `FrappeTestCase` never had its site set up. That old name is a shim and goes in v17.
+	from frappe.tests import IntegrationTestCase as FrappeTestCase
+except ImportError:
+	# v15 has no IntegrationTestCase; FrappeTestCase is the real thing there.
+	from frappe.tests.utils import FrappeTestCase
 
 
 class FieldMateTestCase(FrappeTestCase):

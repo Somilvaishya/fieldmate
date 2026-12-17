@@ -297,13 +297,13 @@ def mine(field_user: str | None = None, limit: int = 30, start: int = 0) -> dict
         filters={"field_user": field_user, "docstatus": ["<", 2],
                  "claim_status": ["in", ["Approved", "Settled"]],
                  "claim_date": ["between", [get_first_day(today), get_last_day(today)]]},
-        fields=["sum(approved_amount) as total"],
+        fields=[compat.aggregate("sum", "approved_amount", "total")],
     )
     pending = frappe.get_all(
         "FieldMate Expense Claim",
         filters={"field_user": field_user, "docstatus": ["<", 2],
                  "claim_status": "Pending Approval"},
-        fields=["sum(claimed_amount) as total"],
+        fields=[compat.aggregate("sum", "claimed_amount", "total")],
     )
 
     return {

@@ -16,6 +16,9 @@ importing an ERPNext helper — fewer imports is fewer things that can move in a
 
 from __future__ import annotations
 
+import inspect
+from functools import lru_cache
+
 import frappe
 from frappe.utils import cint, flt, getdate, nowdate
 from frappe.utils.caching import request_cache
@@ -101,6 +104,54 @@ def _has_column(doctype: str, column: str) -> bool:
 		return bool(frappe.db.has_column(doctype, column))
 	except Exception:
 		return False
+
+
+@lru_cache(maxsize=1)
+def _takes_function_dicts() -> bool:
+	"""Does this host's `get_all` read `{"COUNT": "name", "as": "total"}` in `fields`?
+
+	Probed by the table of functions v16 builds those dicts from, not by version number. v15 has no
+	such table and only understands the string form; v16 has the table and refuses the string.
+	"""
+	try:
+		from frappe.database import query
+	except Exception:
+		return False
+	return hasattr(query, "FUNCTION_MAPPING")
+
+
+def aggregate(function: str, field: str, alias: str):
+	"""One aggregate for a `fields=[...]` list: count, sum, min or max of a column.
+
+	The same call on both hosts is the point. v15 wants `"count(name) as total"`; v16 refuses any
+	SQL function written as a string - "SQL functions are not allowed as strings in SELECT" - and
+	wants `{"COUNT": "name", "as": "total"}`. Callers pass the three parts and get back whichever
+	this host reads, and the row comes back keyed by `alias` either way.
+
+	Every argument is ours. None is ever user input, which is why none is checked here.
+	"""
+	if _takes_function_dicts():
+		return {function.upper(): field, "as": alias}
+	return f"{function.lower()}({field}) as {alias}"
+
+
+def desk_tile_route() -> str:
+	"""Where FieldMate's apps-screen tile points - and so where a login with it as the default app
+	ends up.
+
+	v15's `get_default_path` is handed the apps this person can see and answers only from those,
+	so a depot, who sees none of ours, falls through to its role home page. v16's takes no list
+	and answers with the default app's route regardless. Probed by that signature, not by version.
+	On v16 the tile goes through a page that sends each person where they belong; on v15 it stays
+	exactly as it was.
+	"""
+	from frappe import apps
+
+	from fieldmate.permissions import OPEN_ROUTE
+
+	if "apps" in inspect.signature(apps.get_default_path).parameters:
+		return "/app/fieldmate"
+	return OPEN_ROUTE
 
 
 def version_report() -> dict:

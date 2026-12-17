@@ -23,6 +23,7 @@ import json
 import frappe
 from frappe.utils import cint, flt, get_first_day, get_last_day, getdate, now_datetime, nowdate
 
+from fieldmate import compat
 from fieldmate.fieldmate.doctype.fieldmate_kpi_snapshot.fieldmate_kpi_snapshot import (
 	CORE_METRICS,
 	RATIO_METRICS,
@@ -300,7 +301,8 @@ def fingerprint(field_user: str, on_date) -> str:
 	                            ("FieldMate Day", "day_date")):
 		rows = frappe.get_all(doctype,
 		                      filters={"field_user": field_user, date_field: on_date},
-		                      fields=["count(name) as n", "max(modified) as last"],
+		                      fields=[compat.aggregate("count", "name", "n"),
+		                              compat.aggregate("max", "modified", "last")],
 		                      limit_page_length=0)
 		entry = rows[0] if rows else {}
 		parts.append(f"{doctype}:{entry.get('n') or 0}:{entry.get('last') or ''}")

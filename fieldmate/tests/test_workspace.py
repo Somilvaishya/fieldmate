@@ -161,7 +161,13 @@ class TestTheAppsScreen(FieldUserFixture):
 		self.assertTrue(os.path.isfile(path), path)
 
 	def test_the_tile_opens_the_workspace(self):
-		self.assertEqual(self.entry()["route"], "/app/fieldmate")
+		"""Straight to it on v15. On v16 through `/fieldmate-open`, which sends a desk user to the
+		same workspace and anybody else where they belong."""
+		from fieldmate import compat
+		from fieldmate.permissions import landing_path
+
+		self.assertEqual(self.entry()["route"], compat.desk_tile_route())
+		self.assertEqual(landing_path("Administrator"), "/app/fieldmate")
 
 	def test_a_desk_user_with_fieldmate_sees_the_tile(self):
 		frappe.set_user(self.make_user(role="FieldMate Sales Head"))
@@ -178,3 +184,43 @@ class TestTheAppsScreen(FieldUserFixture):
 			self.assertFalse(check_app_permission())
 		finally:
 			frappe.set_user("Administrator")
+
+
+def sidebar_rows():
+	"""The rows of the `Sidebar` v16 draws for this app. v15 has no such doctype and ignores the file."""
+	path = frappe.get_app_path("fieldmate", "fieldmate", "sidebar", "fieldmate", "fieldmate.json")
+	with open(path, encoding="utf-8") as f:
+		return json.load(f)["items"]
+
+
+class TestTheV16Sidebar(FieldMateTestCase):
+	"""v16 builds a flat list of every workspace and DocType when an app ships no `Sidebar`. This one
+	groups them the way ERPNext groups its own, and it is a file nobody opens, so it is pinned."""
+
+	def test_every_link_in_it_opens_something(self):
+		dead = [(row["label"], row["link_type"], row["link_to"]) for row in sidebar_rows()
+		        if row["type"] == "Link" and not frappe.db.exists(row["link_type"], row["link_to"])]
+		self.assertEqual(dead, [])
+
+	def test_every_link_a_workspace_offers_is_in_it(self):
+		"""A DocType added to a workspace card and left out here would be reachable on v15 and
+		missing on v16 - and nothing would say so."""
+		in_sidebar = {(row["link_type"], row["link_to"]) for row in sidebar_rows() if row["type"] == "Link"}
+		offered = set()
+		for area in ("FieldMate", *AREAS):
+			for link in frappe.get_doc("Workspace", area).links:
+				if link.type == "Link":
+					offered.add((link.link_type, link.link_to))
+		self.assertEqual(sorted(offered - in_sidebar), [])
+
+	def test_it_nests_one_level_like_erpnexts(self):
+		"""The desk draws a section and its children and nothing deeper. A child before any section
+		would hang off nothing."""
+		open_section = False
+		for row in sidebar_rows():
+			if row["type"] == "Section Break":
+				open_section = True
+			elif row.get("child"):
+				self.assertTrue(open_section, row["label"])
+			else:
+				open_section = False

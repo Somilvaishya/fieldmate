@@ -18,6 +18,8 @@ from __future__ import annotations
 import frappe
 from frappe.utils import cint, now_datetime
 
+from fieldmate import compat
+
 PORTAL_ROLE = "FieldMate Distributor"
 # Sees every depot's portal through a picker, with no Portal User row of its own.
 OVERSEER_ROLE = "System Manager"
@@ -314,7 +316,7 @@ def count_orders(status: str | None = None, search: str | None = None, row=None)
 	# `db.count` takes no or_filters, so the aggregate goes through get_all - which is already
 	# how the page itself is read.
 	got = frappe.get_all("FieldMate Order", filters=filters, or_filters=or_filters,
-	                     fields=["count(name) as total"])
+	                     fields=[compat.aggregate("count", "name", "total")])
 	return cint(got[0].total) if got else 0
 
 
@@ -514,7 +516,8 @@ def queue_totals(row=None) -> dict:
 	for entry in frappe.get_all(
 		"FieldMate Order",
 		filters={"distributor": row.distributor, "docstatus": 1},
-		fields=["order_status", "count(name) as count", "sum(net_total) as value"],
+		fields=["order_status", compat.aggregate("count", "name", "count"),
+		        compat.aggregate("sum", "net_total", "value")],
 		group_by="order_status",
 		limit_page_length=0,
 	):
