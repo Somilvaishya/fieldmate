@@ -140,7 +140,35 @@ function initials(name) {
 	return (name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 }
 
+// Leaflet. v15 loads it into every Desk page; v16 does not, and Frappe's own map screens pull it in
+// with `frappe.require("leaflet.bundle.js")` when they open. This page used `L` without asking, so
+// on v16 it threw "L.map is not a function" (another script's `L`, or none) and showed a blank page.
+// Test for the real Leaflet rather than for `L`, so a stray global of that name does not pass.
+const leaflet_ready = () => !!(window.L && typeof window.L.map === 'function' && window.L.tileLayer);
+
+function load_leaflet() {
+	if (leaflet_ready()) return Promise.resolve();
+	return Promise.all([frappe.require('leaflet.bundle.js'), frappe.require('leaflet.bundle.css')])
+		.then(() => { if (!leaflet_ready()) throw new Error('Leaflet did not load'); });
+}
+
+// The street tiles to draw. v15 keeps one URL and its options; v16 keeps a set of named layers.
+function street_tiles() {
+	const d = frappe.utils.map_defaults;
+	return typeof d.tiles === 'string' ? { url: d.tiles, options: d.options } : d.tiles.default_tile;
+}
+
 frappe.pages['fieldmate-live-map'].on_page_load = function (wrapper) {
+	load_leaflet().then(() => build_page(wrapper)).catch((err) => {
+		console.error('FieldMate live map', err); // eslint-disable-line no-console
+		frappe.ui.make_app_page({ parent: wrapper, title: __('Live Map'), single_column: true });
+		$(wrapper).find('.layout-main-section').html(
+			`<div class="text-muted" style="padding:48px;text-align:center">${__('The map library could not be loaded. Reload the page; if it keeps failing, ask an administrator.')}</div>`
+		);
+	});
+};
+
+function build_page(wrapper) {
 	frappe.ui.make_app_page({ parent: wrapper, title: __('Live Map'), single_column: true });
 	const $wrapper = $(wrapper).addClass('fml-page');
 	$wrapper.find('.page-head').hide();
@@ -253,8 +281,9 @@ frappe.pages['fieldmate-live-map'].on_page_load = function (wrapper) {
 
 	// ---------------------------------------------------------------- map
 	const defaults = frappe.utils.map_defaults;
+	const tiles = street_tiles();
 	const map = L.map($root.find('.fml-map')[0], { zoomControl: false }).setView(defaults.center, 5);
-	L.tileLayer(defaults.tiles, defaults.options).addTo(map);
+	L.tileLayer(tiles.url, tiles.options).addTo(map);
 	setTimeout(() => map.invalidateSize(), 300);
 	$(window).on('resize', frappe.utils.debounce(() => map.invalidateSize(), 200));
 
@@ -819,7 +848,7 @@ frappe.pages['fieldmate-live-map'].on_page_load = function (wrapper) {
 	document.addEventListener('visibilitychange', () => { if (on_this_page()) refresh_live(); });
 
 	load_options().then(reload);
-};
+}
 
 frappe.pages['fieldmate-live-map'].on_page_show = function () {
 	// The map was laid out while hidden if the page was opened in the background.
