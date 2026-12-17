@@ -1,18 +1,16 @@
 name: CI
 
-# Two lanes. version-15 must pass. version-16 reports and gates nothing. See ADR-015.
+# Two lanes, both must pass: version-15 and version-16. (ADR-015 had version-16 report only, while
+# it was unverified; the app now runs on a v16 bench and the lane gates again.)
 #
 # There is no develop lane any more: v17 is out of the plan (owner decision, 15 October 2026). A
 # lane nobody is going to act on is not an early warning, it is a red cross people learn to skip
 # past - and the habit of skipping past red crosses is what let this workflow sit broken from
 # September without anyone noticing.
 #
-# version-16 reports rather than blocks. That is **ADR-015**, decided 21 September: "the
-# version-16 and develop CI lanes stay in the workflow but gate nothing". This file said the
-# opposite until now - the matrix marked v16 as required and the line above claimed it must pass -
-# and nobody noticed, because the account's billing lock meant no job had started since before the
-# ADR was written. Getting v16 green is its own work on its own branch; flip `experimental` back
-# to false there.
+# **ADR-015** (21 September) made version-16 report only, because nobody had run the app on a v16
+# bench. That work is done on `feature/v16-compat` (the suite passes on both hosts), so the lane
+# gates again. If it turns red later, fix the cause: do not flip `experimental` back to hide it.
 on:
   # Only main on push. Every other branch is covered by `pull_request`, and listing branches here
   # as well meant a branch with a pull request open ran the whole matrix twice for one commit -
@@ -51,9 +49,9 @@ jobs:
           - branch: version-16
             python: "3.14"
             node: "24"
-            # Reporting, not blocking - see the note at the top. Flip this back to false once
-            # the v16 branch has it passing.
-            experimental: true
+            # Blocking, like v15: the suite passes on a v16 bench, so a red lane here is a real
+            # regression. See the note at the top.
+            experimental: false
 
     services:
       mariadb:
