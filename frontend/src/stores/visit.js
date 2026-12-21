@@ -212,31 +212,8 @@ export async function checkIn(outlet, { fix = {}, deviationNote = null,
 
   try {
     const device = await deviceUuid()
-    const server = await api.checkIn(device, {
-      outlet: outlet.name,
-      client_uuid: clientUuid,
-      check_in_time: local.checkInTime,
-      latitude: local.checkInLatitude,
-      longitude: local.checkInLongitude,
-      accuracy_m: local.accuracyM,
-      location_provider: local.locationProvider,
-      is_mock_location: local.isMockLocation,
-      deviation_note: deviationNote,
-      // A photo at the counter, where the site asks for one. A data URL on the way out; the
-      // server turns it into a real file and keeps the path.
-      check_in_photo: checkInPhoto,
-      // Only ever set after the rep has been told on screen what it closes.
-      close_open_visit: closeOpen ? 1 : 0,
-    })
-    local.serverName = server.visit
-    local.distanceM = server.distance_from_outlet_m
-    local.isGeoFenceBreach = server.is_geo_fence_breach
-    local.minVisitMinutes = server.min_visit_minutes || 0
-    local.tasks = server.tasks || []
-    // The server's checklist wins: it is the one that will actually be recorded. The cached
-    // definitions only carry the rendering rules, so those are merged back in.
-    if (server.checklist?.length) local.checklist = mergeSpecs(server.checklist, local.checklist)
-    await rememberName(clientUuid, 'FieldMate Visit', server.visit)
+    const server = await api.checkIn(device, checkInPayload(local, { closeOpen }))
+    await applyServerCheckIn(local, server)
   } catch (e) {
     if (!isOffline(e)) throw e
     local.createdOffline = 1
@@ -253,7 +230,55 @@ export async function checkIn(outlet, { fix = {}, deviationNote = null,
 
 function mergeSpecs(serverRows, localRows) {
   const specs = new Map(localRows.map((r) => [r.question_code, r]))
-  return serverRows.map((r) => ({ ...(specs.get(r.question_code) || {}), ...r }))
+  return serverRows.map((r) => {
+    const mine = specs.get(r.question_code)
+    const merged = { ...(mine || {}), ...r }
+    // An answer the rep has already given outranks the server's blank row. That only happens when
+    // the visit was started with no signal and told the server later - see `ensureOnServer`.
+    if (mine?.is_answered) {
+      merged.answer = mine.answer
+      merged.answer_number = mine.answer_number
+      merged.is_answered = mine.is_answered
+    }
+    return merged
+  })
+}
+
+/** What the server is told when a visit starts - the same whether it is now or told late. */
+function checkInPayload(local, { closeOpen = false, createdOffline = false } = {}) {
+  return {
+    outlet: local.outlet,
+    client_uuid: local.clientUuid,
+    check_in_time: local.checkInTime,
+    latitude: local.checkInLatitude,
+    longitude: local.checkInLongitude,
+    accuracy_m: local.accuracyM,
+    location_provider: local.locationProvider,
+    is_mock_location: local.isMockLocation,
+    deviation_note: local.deviationNote,
+    // A photo at the counter, where the site asks for one. A data URL on the way out; the
+    // server turns it into a real file and keeps the path.
+    check_in_photo: local.checkInPhoto,
+    // Only ever set after the rep has been told on screen what it closes.
+    close_open_visit: closeOpen ? 1 : 0,
+    // Only on a visit that was started with no signal. The server takes those as they come:
+    // the rep really was in the shop, so a missing fix or a stale open visit is not a reason to
+    // refuse them now.
+    ...(createdOffline ? { created_offline: 1 } : {}),
+  }
+}
+
+/** Take what the server answered to a check-in, and remember it on the visit. */
+async function applyServerCheckIn(local, server) {
+  local.serverName = server.visit
+  local.distanceM = server.distance_from_outlet_m
+  local.isGeoFenceBreach = server.is_geo_fence_breach
+  local.minVisitMinutes = server.min_visit_minutes || 0
+  local.tasks = server.tasks || []
+  // The server's checklist wins: it is the one that will actually be recorded. The cached
+  // definitions only carry the rendering rules, so those are merged back in.
+  if (server.checklist?.length) local.checklist = mergeSpecs(server.checklist, local.checklist)
+  await rememberName(local.clientUuid, 'FieldMate Visit', server.visit)
 }
 
 function plain(value) {
@@ -307,6 +332,41 @@ export async function saveProgress() {
 export async function ensureActive() {
   if (activeVisit.value) return activeVisit.value
   return resume()
+}
+
+let promoting = null
+
+/**
+ * The open visit, told to the server if it has not been yet and there is a signal to do it with.
+ *
+ * A visit started with no signal exists only on this phone. Its record goes up whole when the rep
+ * finishes it, so until then the server has never heard of it. But the signal often comes back
+ * halfway through a visit - the rep walks in from the road, or out of the lift - and the screens
+ * that call the server directly (an order, a stock count, a collection) then named the visit by
+ * its phone-side id and were answered "Could not find Visit". The work could not be saved in the
+ * shop it was done in.
+ *
+ * Checking in is safe to say again: the server knows the visit by `client_uuid` and returns the
+ * one it already has. With no signal this changes nothing - the visit stays local, as before.
+ * Any other refusal is the server's to explain and is raised for the screen to show.
+ */
+export function ensureOnServer() {
+  if (!promoting) promoting = promote().finally(() => { promoting = null })
+  return promoting
+}
+
+async function promote() {
+  const visit = await ensureActive()
+  if (!visit || visit.serverName) return visit
+  try {
+    const device = await deviceUuid()
+    const server = await api.checkIn(device, checkInPayload(visit, { createdOffline: true }))
+    await applyServerCheckIn(visit, server)
+    await db.visits.put(plain(visit))
+  } catch (e) {
+    if (!isOffline(e)) throw e
+  }
+  return visit
 }
 
 /** Flip one of the visit's own task rows to Done, and persist it.

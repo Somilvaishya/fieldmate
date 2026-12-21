@@ -113,7 +113,8 @@ async function submit() {
   error.value = ''
   busy.value = true
   try {
-    const open = visitStore.activeVisit.value
+    // On the server before the receipt names it: a visit started with no signal is not there yet.
+    const open = await visitStore.ensureOnServer()
     done.value = await api.collectionCreate({
       party_type: 'Outlet',
       outlet: position.value.outlet,

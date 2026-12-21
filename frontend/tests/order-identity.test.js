@@ -45,6 +45,7 @@ vi.mock('../src/stores/visit', () => ({
   // check-in and the punch does not send the order with no visit on it. No visit here: these
   // tests are about the cart's own identity.
   ensureActive: async () => null,
+  ensureOnServer: async () => null,
   recordOrder: vi.fn(),
 }))
 

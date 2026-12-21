@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { ApiError } from '../api/client'
 import { getPosition } from '../lib/geo'
 import { compress } from '../lib/image'
+import { stampFor, territoryPlace } from '../lib/photoStamp'
 import { getMeta } from '../db'
 import * as dayStore from '../stores/day'
 import * as role from '../stores/role'
@@ -69,6 +70,8 @@ async function onSelfie(event) {
     const out = await compress(file, {
       maxKb: settings.photo_max_kb || 120,
       maxPx: settings.photo_max_dimension_px || 1280,
+      // Where and when, burned into the picture: the territory, the exact fix, the time, the rep.
+      stamp: await stampFor({ fix: fix.value, place: await territoryPlace() }),
     })
     selfie.value = out.dataUrl
     selfieKb.value = out.kb

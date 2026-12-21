@@ -1241,7 +1241,9 @@ export async function submit(options = {}) {
   // not - `sync._apply` resolves the second through `depends_on` when the batch lands.
   // Asked for, not read off the ref: see `visitStore.ensureActive`. A reload between check-in
   // and the punch used to send the order with no visit on it, so it counted towards no call.
-  const openVisit = await visitStore.ensureActive()
+  // And told to the server first where there is a signal: a visit started with no signal is not
+  // there yet, and an order that names it was answered "Could not find Visit".
+  const openVisit = await visitStore.ensureOnServer()
   const visitRef = options.visit || openVisit?.serverName || openVisit?.clientUuid || null
   const dependsOn = openVisit && !openVisit.serverName ? openVisit.clientUuid : null
 
