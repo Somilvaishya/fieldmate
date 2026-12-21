@@ -5,6 +5,8 @@ import * as role from '../stores/role'
 import { getMeta } from '../db'
 import { compress } from '../lib/image'
 import { getPosition } from '../lib/geo'
+import { stampFor, shopPlace } from '../lib/photoStamp'
+import * as outletStore from '../stores/outlets'
 import * as visitStore from '../stores/visit'
 import * as orderStore from '../stores/order'
 import { api } from '../api/client'
@@ -241,10 +243,16 @@ async function onPhoto(event) {
   try {
     const settings = (await getMeta('profile'))?.settings || {}
     const fix = await getPosition().catch(() => ({}))
+    // The shop and its city, as the phone holds them - read once for the whole batch.
+    const shop = await outletStore.localOutlet(visit.value.outlet).catch(() => null)
+    const place = shopPlace(shop || { outlet_name: visit.value.outletName })
     for (const file of files) {
       const out = await compress(file, {
         maxKb: settings.photo_max_kb || 120,
         maxPx: settings.photo_max_dimension_px || 1280,
+        // Where and when, burned into the picture. The small thumbnail below is not stamped: at
+        // 160 px the text would be a smear, and it is only there so the rep can see what they took.
+        stamp: await stampFor({ fix, place }),
       })
       // A second, tiny pass. This one stays on the phone after the full image has gone up, so
       // the rep can see what they took rather than a count that drops to zero on success.

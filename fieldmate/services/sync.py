@@ -140,10 +140,20 @@ def _apply(record: dict, user: str, device, batch, resolved: dict) -> dict:
 			continue
 		if ref in resolved:
 			data[link_field] = resolved[ref]
-		elif not frappe.db.exists(doctype_of(entry, link_field), ref):
-			# Held, not failed. The client retries once the parent lands.
-			return {**base, "status": "held", "code": "MISSING_PARENT",
-			        "message": f"Waiting for {link_field} to sync first."}
+			continue
+		target = doctype_of(entry, link_field)
+		if frappe.db.exists(target, ref):
+			continue
+		# A parent that landed in an earlier batch - or was told to the server directly, the way a
+		# visit is once the signal comes back mid-visit - is still named by the id the phone gave
+		# it. Without this the record waited for a parent that was already here, forever.
+		name = _name_by_client_uuid(target, ref)
+		if name:
+			data[link_field] = name
+			continue
+		# Held, not failed. The client retries once the parent lands.
+		return {**base, "status": "held", "code": "MISSING_PARENT",
+		        "message": f"Waiting for {link_field} to sync first."}
 
 	# The device never sets evidence. Whatever it sent for these is discarded.
 	for owned in entry.server_owned:
@@ -308,6 +318,13 @@ def _apply_close(entry, data: dict, client_uuid: str, base: dict, resolved: dict
 		                          "Validation Failed", data, str(e))
 		return {**base, "status": "conflict", "conflict": conflict, "code": "VALIDATION_FAILED",
 		        "message": phone_message(e)}
+
+
+def _name_by_client_uuid(doctype: str, client_uuid: str) -> str | None:
+	"""The record a phone-side id belongs to, if it has one and the record is here."""
+	if not frappe.get_meta(doctype).has_field("client_uuid"):
+		return None
+	return frappe.db.get_value(doctype, {"client_uuid": client_uuid}, "name")
 
 
 def doctype_of(entry, link_field: str) -> str:

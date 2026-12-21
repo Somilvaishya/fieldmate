@@ -5,6 +5,7 @@ import { db, getMeta, putRecord, setMeta } from '../db'
 import { enqueue } from '../sync/outbox'
 import { getPosition } from '../lib/geo'
 import { compress } from '../lib/image'
+import { stampFor, shopPlace } from '../lib/photoStamp'
 import { likelyDuplicate } from '../lib/nearby'
 import { openDay, ensure as ensureDay } from '../stores/day'
 import Icon from '../components/Icon.vue'
@@ -48,12 +49,6 @@ async function locate() {
   }
 }
 
-function stampTime(d = new Date()) {
-  return d.toLocaleString('en-IN', {
-    day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
-  })
-}
-
 // The pin is taken with the photo, not on a separate tap: the rep is standing at the shopfront
 // at that moment, and a photo and a pin captured together cannot disagree about where it was.
 async function onPhoto(event) {
@@ -73,16 +68,13 @@ async function onPhoto(event) {
     }
     const profile = (await getMeta('profile')) || {}
     const settings = profile.settings || {}
-    const who = profile.field_user?.full_name || profile.field_user?.name || ''
     const out = await compress(file, {
       maxKb: settings.photo_max_kb || 120,
       maxPx: settings.photo_max_dimension_px || 1280,
-      stamp: [
-        fix ? `${fix.latitude}, ${fix.longitude}  ±${fix.accuracy_m} m`
-            : t('Location not available'),
-        [stampTime(), form.value.outlet_name.trim()].filter(Boolean).join('  ·  '),
-        who,
-      ],
+      // The same layout as every other photo. The rep's name used to be read from a field that is
+      // not in the profile, so that line never appeared.
+      stamp: await stampFor({ fix, place: shopPlace({ outlet_name: form.value.outlet_name.trim(),
+                                                      city: form.value.city }) }),
     })
     photo.value = out.dataUrl
     photoKb.value = out.kb

@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ApiError } from '../api/client'
 import { getPosition } from '../lib/geo'
 import { compress } from '../lib/image'
+import { stampFor, shopPlace } from '../lib/photoStamp'
 import { getMeta } from '../db'
 import * as outletStore from '../stores/outlets'
 import * as dayStore from '../stores/day'
@@ -133,6 +134,8 @@ async function onPhoto(event) {
     const out = await compress(file, {
       maxKb: settings.photo_max_kb || 120,
       maxPx: settings.photo_max_dimension_px || 1280,
+      // Where and when, burned into the picture: the shop, the exact fix, the time, the rep.
+      stamp: await stampFor({ fix: fix.value, place: shopPlace(outlet.value) }),
     })
     photo.value = out.dataUrl
     photoKb.value = out.kb

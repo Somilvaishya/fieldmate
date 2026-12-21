@@ -141,7 +141,8 @@ async function save() {
   error.value = ''
   busy.value = true
   try {
-    const open = await visitStore.ensureActive()
+    // On the server before the count names it: a visit started with no signal is not there yet.
+    const open = await visitStore.ensureOnServer()
     const result = await api.stockSave({
       outlet: sheet.value.outlet,
       visit: open?.serverName || open?.clientUuid || null,
