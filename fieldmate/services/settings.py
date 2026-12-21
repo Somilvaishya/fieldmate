@@ -56,7 +56,7 @@ DEFAULTS = {
 	"flag_mock_location": 1,
 	"require_day_start_selfie": 1,
 	"selfie_face_check": 1,
-	"require_visit_selfie": 0,
+	"require_visit_selfie": 1,
 	"auto_close_day_after_hours": 14,
 	"track_gps_trail": 1,
 	"gps_ping_interval_seconds": 90,

@@ -109,6 +109,15 @@ def start(field_user: str, payload: dict) -> dict:
 	if cint(settings.get("require_day_start_selfie")) and not payload.get("selfie"):
 		raise frappe.ValidationError(frappe._("Take the start-of-day photo before you begin."))
 
+	# The odometer is optional, but a reading with nothing to back it is just a number somebody
+	# typed. So the two travel together: both, or neither. A day queued offline is let through - it
+	# already happened, and refusing it when the queue lands would throw the whole day away.
+	has_reading = payload.get("odometer_start") not in (None, "")
+	has_picture = bool(payload.get("odometer_start_photo"))
+	if has_reading != has_picture and not cint(payload.get("created_offline")):
+		raise frappe.ValidationError(
+			frappe._("The odometer reading and its photo go together. Add both, or leave both out."))
+
 	# The day starts where the rep is. Without a fix the start point is blank, the route
 	# measurement has no first stop and the live map has nowhere to put them. Offline-queued
 	# starts are still taken, for the reason `visit.check_in` gives.
@@ -159,8 +168,19 @@ def start(field_user: str, payload: dict) -> dict:
 		fieldname="selfie",
 		max_kb=settings.get("photo_max_kb"),
 	)
-	if selfie:
-		doc.selfie = selfie
+	odometer_photo = file_service.attach_photo(
+		payload.get("odometer_start_photo"),
+		filename=f"odometer-{doc.name}",
+		doctype="FieldMate Day",
+		name=doc.name,
+		fieldname="odometer_start_photo",
+		max_kb=settings.get("photo_max_kb"),
+	)
+	if selfie or odometer_photo:
+		if selfie:
+			doc.selfie = selfie
+		if odometer_photo:
+			doc.odometer_start_photo = odometer_photo
 		doc.save(ignore_permissions=True)
 
 	doc.submit()

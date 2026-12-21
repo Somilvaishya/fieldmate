@@ -95,3 +95,42 @@ class TestDayStartSelfie(DayFixture):
 		with self.assertRaises(frappe.ValidationError) as ctx:
 			self.start_day(selfie=big_png(400))
 		self.assertIn("KB limit", str(ctx.exception))
+
+	def test_the_odometer_photo_is_stored_as_a_private_path(self):
+		result = self.start_day(odometer_start=14250, odometer_start_photo=PIXEL)
+		row = frappe.db.get_value(
+			"FieldMate Day", result["day"], ["odometer_start", "odometer_start_photo"], as_dict=True)
+		self.assertEqual(row.odometer_start, 14250)
+		self.assertTrue(row.odometer_start_photo, "no odometer photo recorded")
+		self.assertFalse(row.odometer_start_photo.startswith("data:"))
+		self.assertTrue(row.odometer_start_photo.startswith("/private/"), "photos must be private")
+
+	def test_a_reading_without_its_photo_is_refused(self):
+		with self.assertRaises(frappe.ValidationError) as ctx:
+			self.start_day(odometer_start=14250)
+		self.assertIn("go together", str(ctx.exception))
+
+	def test_a_photo_without_its_reading_is_refused(self):
+		with self.assertRaises(frappe.ValidationError) as ctx:
+			self.start_day(odometer_start_photo=PIXEL)
+		self.assertIn("go together", str(ctx.exception))
+
+	def test_neither_is_fine_the_odometer_is_optional(self):
+		result = self.start_day()
+		self.assertTrue(result["created"])
+
+	def test_a_day_queued_offline_is_not_refused_for_a_missing_photo(self):
+		"""It already happened. Refusing it when the queue lands would throw the whole day away."""
+		result = self.start_day(odometer_start=14250, created_offline=1)
+		self.assertTrue(result["created"])
+
+	def test_a_day_arriving_through_the_sync_queue_keeps_its_odometer_photo(self):
+		"""The queue inserts the document directly, so the controller has to turn the data URL into
+		a File - the same trap the selfie fell into."""
+		doc = frappe.get_doc({
+			"doctype": "FieldMate Day", "field_user": self.rep.name, "day_date": frappe.utils.today(),
+			"start_time": frappe.utils.now_datetime(), "status": "Open",
+			"odometer_start": 100, "odometer_start_photo": PIXEL,
+		}).insert(ignore_permissions=True)
+		stored = frappe.db.get_value("FieldMate Day", doc.name, "odometer_start_photo")
+		self.assertTrue(stored.startswith("/private/"), stored)

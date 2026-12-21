@@ -211,6 +211,7 @@ That shop was not found.,वो दुकान नहीं मिली।
 The claim period ends before it starts.,दावे की अवधि शुरू होने से पहले खत्म हो जाती है।
 The depot has already {0} this order. Ask them to raise a return - cancelling it here would leave their paperwork with nothing behind it.,डिपो ने इस ऑर्डर को पहले ही {0} कर दिया है। उनसे रिटर्न बनवाएँ - इसे यहाँ रद्द करने पर उनके काग़ज़ों के पीछे कुछ नहीं बचेगा।
 The new password must be different from the old one.,नया पासवर्ड पुराने से अलग होना चाहिए।
+"The odometer reading and its photo go together. Add both, or leave both out.","ओडोमीटर की रीडिंग और उसकी फ़ोटो साथ-साथ चलती हैं। दोनों दें, या दोनों छोड़ दें।"
 The period ends before it starts.,अवधि शुरू होने से पहले खत्म हो जाती है।
 The scheme expires before it starts.,स्कीम शुरू होने से पहले ही खत्म हो जाती है।
 "The top slab stops at {0}%. Mark it open ended, or a rep who does better than that earns nothing at all.","सबसे ऊपरी स्लैब {0}% पर रुक जाता है। उसे खुला करें, वरना उससे बेहतर करने वाले रेप को कुछ भी नहीं मिलेगा।"

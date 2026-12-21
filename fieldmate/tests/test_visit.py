@@ -1366,9 +1366,18 @@ class TestThePhotoAtTheShop(VisitFixture):
 		self.apply_settings(require_visit_selfie=0)
 		super().tearDown()
 
-	def test_nothing_is_asked_for_by_default(self):
-		"""Every site that has not thought about this gets the behaviour it had before."""
-		self.assertFalse(settings_service.value("require_visit_selfie"))
+	def test_a_selfie_is_asked_for_by_default(self):
+		"""The shipped answer is yes: the phone shows the selfie tile at every shop.
+
+		Read from the DocType and the service's defaults, not from the stored value - the test base
+		switches the stored one off so the hundred tests that are not about this can check in bare.
+		"""
+		field = frappe.get_meta("FieldMate Settings").get_field("require_visit_selfie")
+		self.assertEqual(str(field.default), "1")
+		self.assertEqual(settings_service.DEFAULTS["require_visit_selfie"], 1)
+
+	def test_a_site_that_switched_it_off_is_not_asked(self):
+		self.apply_settings(require_visit_selfie=0)
 		opened = self.check_in()
 		self.assertTrue(opened["visit"])
 

@@ -154,8 +154,8 @@
    "description": "A photo of the rep before the day begins. Proof the person who signed in is the person who went out."},
   {"fieldname": "selfie_face_check", "fieldtype": "Check", "label": "Check The Selfie Shows One Face", "default": "1",
    "description": "The phone looks for one face in the start-of-day photo and asks for a retake when it finds none or several. It runs on the phone, the photo is not sent anywhere to be checked, and it only ever asks: if the phone cannot run it (offline, an old handset) the day starts as normal. Untick to switch it off for every rep if it misbehaves on a handset."},
-  {"fieldname": "require_visit_selfie", "fieldtype": "Check", "label": "Require A Photo At Every Shop", "default": "0",
-   "description": "A photo taken at check-in, at every shop, all day. **Off by default and worth leaving off unless somebody has a reason.** It is one more thing to do at sixty counters a day, it costs a rep seconds they do not have and the office storage it has to keep, and the geo-fence already says where they stood. Switch it on where a territory is genuinely in doubt; the photo is already stored and shown on the visit either way when a rep takes one."},
+  {"fieldname": "require_visit_selfie", "fieldtype": "Check", "label": "Require A Selfie At Every Shop", "default": "1",
+   "description": "A selfie taken by the rep at check-in, at every shop. On by default: it shows the person who checked in is the person standing at the shop, which the location alone does not. It is one more thing to do at every counter, so untick it for a territory where that cost is not worth it. The photo is stored and shown on the visit either way when a rep takes one."},
   {
    "fieldname": "day_start_alert_time",
    "fieldtype": "Time",

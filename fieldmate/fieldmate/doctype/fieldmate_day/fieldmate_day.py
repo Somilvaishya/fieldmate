@@ -17,6 +17,7 @@ class FieldMateDay(Document):
 
 	def validate(self):
 		self.store_selfie()
+		self.store_odometer_photo()
 		self.clean_selfie_face_check()
 		self.check_coordinates()
 
@@ -60,6 +61,23 @@ class FieldMateDay(Document):
 		self.selfie = file_service.attach_photo(
 			self.selfie, filename=f"selfie-{self.name}",
 			doctype=self.doctype, name=self.name, fieldname="selfie",
+			max_kb=settings_service.value("photo_max_kb"),
+		)
+
+	def store_odometer_photo(self):
+		"""The odometer photo, same trap and same answer as `store_selfie`.
+
+		A day captured offline brings the picture as a data URL through the sync queue, which
+		inserts the document directly; an Attach Image holds a path, so it has to become a File here.
+		"""
+		from fieldmate.services import files as file_service
+		from fieldmate.services import settings as settings_service
+
+		if not file_service.is_data_url(self.odometer_start_photo):
+			return
+		self.odometer_start_photo = file_service.attach_photo(
+			self.odometer_start_photo, filename=f"odometer-{self.name}",
+			doctype=self.doctype, name=self.name, fieldname="odometer_start_photo",
 			max_kb=settings_service.value("photo_max_kb"),
 		)
 

@@ -95,6 +95,11 @@ class FieldMateTestCase(FrappeTestCase):
 	def setUp(self):
 		super().setUp()
 		self._created = []
+		# A selfie at every shop is the product default, and about a hundred tests check in with
+		# no photo because the photo is not what they are about. Off here; the tests that ARE about
+		# it switch it on themselves, and one reads the shipped default straight from the DocType.
+		frappe.db.set_single_value("FieldMate Settings", "require_visit_selfie", 0)
+		frappe.cache().delete_value("fieldmate_settings")
 		# A watermark for `wipe_since_setup`. Documents a test makes through a service - an
 		# order, a collection, a snapshot - never pass through `track`, so there is no list of
 		# their names to delete.

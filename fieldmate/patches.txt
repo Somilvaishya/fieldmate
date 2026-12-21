@@ -41,3 +41,5 @@ fieldmate.patches.trail_pings_on_their_own_day
 fieldmate.patches.live_tracking_defaults
 # The selfie face check gets a stored value, so an absent row never reads as "off".
 fieldmate.patches.selfie_face_check_default
+# A selfie at every shop is now the rule, so the stored 0 of the old default is turned on.
+fieldmate.patches.require_a_selfie_at_every_shop

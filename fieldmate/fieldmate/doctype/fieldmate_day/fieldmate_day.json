@@ -36,6 +36,7 @@
   "remarks",
   "section_meta",
   "odometer_start",
+  "odometer_start_photo",
   "odometer_end",
   "column_meta",
   "device_id",
@@ -250,6 +251,12 @@
    "fieldname": "odometer_start",
    "fieldtype": "Float",
    "label": "Odometer Start"
+  },
+  {
+   "description": "A photo of the odometer, taken with the reading when the day began. Proof for the number.",
+   "fieldname": "odometer_start_photo",
+   "fieldtype": "Attach Image",
+   "label": "Odometer Start Photo"
   },
   {
    "fieldname": "odometer_end",
