@@ -63,7 +63,13 @@ function faceEngine() {
 
 export default defineConfig({
   base: BASE,
-  define: { __FACE_VERSION__: JSON.stringify(faceVersion) },
+  define: {
+    __FACE_VERSION__: JSON.stringify(faceVersion),
+    // Shown at the foot of the Me screen, so a rep reading it out on the phone to the office is
+    // reading the build they are actually running.
+    __APP_VERSION__: JSON.stringify(
+      JSON.parse(readFileSync(resolve(here, 'package.json'), 'utf8')).version),
+  },
   plugins: [
     vue(),
     faceEngine(),

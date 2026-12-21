@@ -42,6 +42,11 @@ function options(w) {
   return w.findAll('.opt')
 }
 
+/** What a screen reader calls the pair of buttons. */
+function groupName(w) {
+  return w.find('.langs').attributes('aria-label')
+}
+
 beforeEach(() => {
   setLanguage('en')
   try {
@@ -71,14 +76,17 @@ describe('the language switch', () => {
 
   it('redraws the screen in Hindi at once, with no reload', async () => {
     // The whole point. `t()` reads a ref, so the row's own label changes under the thumb.
+    //
+    // The two buttons are the whole control now - there is no "Language" row any more, because a
+    // rep who cannot read the screen has to be able to fix that first. The word survives as the
+    // group's accessible name, which is what a screen reader still announces.
     const w = await screen()
-    expect(w.text()).toContain('Language')
+    expect(groupName(w)).toBe('Language')
 
     await options(w)[1].trigger('click')
     await flushPromises()
 
-    expect(w.text()).toContain('भाषा')
-    expect(w.text()).not.toContain('Language')
+    expect(groupName(w)).toBe('भाषा')
   })
 
   it('moves the mark to whichever is chosen', async () => {
@@ -117,6 +125,6 @@ describe('the language switch', () => {
     await options(w)[0].trigger('click')
     await flushPromises()
     expect(language.value).toBe('en')
-    expect(w.text()).toContain('Language')
+    expect(groupName(w)).toBe('Language')
   })
 })
