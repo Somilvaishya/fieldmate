@@ -1627,4 +1627,22 @@ export default {
   'Still off. Check the steps again.': 'अभी भी बंद है। कदम दोबारा देखें।',
   'I did it': 'मैंने कर लिया',
   'Your location is only noted while FieldMate is open on the screen.': 'आपकी लोकेशन तभी ली जाती है जब FieldMate स्क्रीन पर खुला हो।',
+
+  // Start day: what is required, the popup, the odometer photo, and the selfie at a shop.
+  'Your location is not captured. Tap the location box.': 'आपकी लोकेशन नहीं ली गई है। लोकेशन वाले डिब्बे पर दबाएँ।',
+  'The start-of-day photo is not taken. Tap the photo box.': 'दिन की पहली फ़ोटो नहीं ली गई है। फ़ोटो वाले डिब्बे पर दबाएँ।',
+  'Odometer: add a photo of the reading.': 'ओडोमीटर: रीडिंग की फ़ोटो जोड़ें।',
+  'Odometer: type the reading shown in the photo.': 'ओडोमीटर: फ़ोटो में दिख रही रीडिंग लिखें।',
+  'The odometer reading must be a number, like 14250.': 'ओडोमीटर की रीडिंग एक संख्या होनी चाहिए, जैसे 14250।',
+  'Finish the odometer photo and reading to continue.': 'आगे बढ़ने के लिए ओडोमीटर की फ़ोटो और रीडिंग पूरी करें।',
+  'Tap to open the camera': 'कैमरा खोलने के लिए दबाएँ',
+  'Odometer photo': 'ओडोमीटर की फ़ोटो',
+  'Retake': 'दोबारा लें',
+  'Reading and photo go together.': 'रीडिंग और फ़ोटो साथ-साथ देनी हैं।',
+  'You cannot start yet': 'अभी शुरू नहीं कर सकते',
+  'Please do these first:': 'पहले ये करें:',
+  'OK, I will do it': 'ठीक है, मैं करता हूँ',
+  'Selfie taken · {kb} KB': 'सेल्फ़ी ली गई · {kb} KB',
+  'Take your selfie at this shop': 'इस दुकान पर अपनी सेल्फ़ी लें',
+  'Take your selfie at the shop before you check in.': 'चेक इन करने से पहले दुकान पर अपनी सेल्फ़ी लें।',
 }

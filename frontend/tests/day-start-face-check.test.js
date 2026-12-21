@@ -95,7 +95,7 @@ describe('a photo with no face in it', () => {
     const w = await screen()
     await takePhoto(w)
     expect(w.text()).toContain('No face found')
-    expect(startButton(w).attributes('disabled')).toBeDefined()
+    expect(startButton(w).classes()).toContain('waiting')
     expect(w.text()).not.toContain('Use this photo anyway')
   })
 

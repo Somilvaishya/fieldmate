@@ -46,6 +46,7 @@ const note = ref('')
 const photo = ref(null)
 const photoKb = ref(0)
 const requirePhoto = ref(false)
+const tried = ref(false)      // tapped Check in without the selfie: the box turns red
 
 // Checked before the rep touches anything, not after they tap. The old screen let them take a
 // fix, type a note and press a live button that silently refused - the one reading of a dead
@@ -126,7 +127,9 @@ function backToOpenVisit() {
 }
 
 async function onPhoto(event) {
-  const file = event.target.files?.[0]
+  // Held now: after the awaits below the event has finished and `target` may no longer be the input.
+  const input = event.target
+  const file = input.files?.[0]
   if (!file) return
   error.value = ''
   try {
@@ -142,7 +145,7 @@ async function onPhoto(event) {
   } catch {
     error.value = t('Could not read that photo. Try taking it again.')
   } finally {
-    event.target.value = ''
+    input.value = ''
   }
 }
 
@@ -150,7 +153,8 @@ async function begin({ closeOpen = false } = {}) {
   error.value = ''
   if (!dayOpen.value) return router.push('/day/start')
   if (requirePhoto.value && !photo.value) {
-    error.value = t('Take the photo at the shop before you check in.')
+    tried.value = true
+    error.value = t('Take your selfie at the shop before you check in.')
     return
   }
   if (openElsewhere.value && !closeOpen) return backToOpenVisit()
@@ -199,13 +203,14 @@ async function begin({ closeOpen = false } = {}) {
       <!-- Only where the site asked for it. Drawn at all is the signal that it is wanted; a tile
            offering an optional photo at sixty counters a day is sixty chances to be slowed down
            by something nobody reads. -->
-      <label v-if="requirePhoto" class="tile photo" :class="{ done: photo }">
+      <label v-if="requirePhoto" class="tile photo"
+             :class="{ done: photo, need: !photo, bad: !photo && tried }">
         <b v-if="photo" class="tnum">
-            {{ t('Photo taken · {kb} KB', { kb: photoKb }) }}
+            {{ t('Selfie taken · {kb} KB', { kb: photoKb }) }}
           </b>
-        <b v-else>{{ t('Take the photo at this shop') }}</b>
+        <b v-else>{{ t('Take your selfie at this shop') }}</b>
         <span class="muted">{{ photo ? t('Tap to retake') : t('Required here') }}</span>
-        <input type="file" accept="image/*" capture="environment" hidden @change="onPhoto" />
+        <input type="file" accept="image/*" capture="user" hidden @change="onPhoto" />
       </label>
 
       <!-- Being far away is recorded, never refused. This card has to read as a fact being
@@ -311,6 +316,9 @@ h2 { margin: 8px 0 4px; }
 /* A label, not a button, because it wraps the file input. Same furniture either way, and the
    48px floor every control on this screen holds. */
 .photo { cursor: pointer; min-height: 48px; }
+/* Needed and not taken yet: amber. Tried to check in without it: red. Same colours as Start day. */
+.photo.need { border: 2px solid var(--warn); background: var(--warn-soft); }
+.photo.bad { border-color: var(--crit); background: var(--crit-soft); }
 .dist { margin-top: 12px; padding: 12px; border-radius: 6px; background: var(--surface);
         border: 1px solid var(--line); }
 .dist.far { border-color: var(--warn); background: var(--warn-soft); color: var(--warn); }

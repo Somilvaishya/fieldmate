@@ -11,6 +11,7 @@ import * as dayStore from '../stores/day'
 import * as role from '../stores/role'
 import { t } from '../lib/i18n'
 import Icon from '../components/Icon.vue'
+import BottomSheet from '../components/BottomSheet.vue'
 
 const router = useRouter()
 const fix = ref(null)
@@ -18,6 +19,8 @@ const selfie = ref(null)
 const selfieKb = ref(0)
 const selfieAt = ref(null)
 const odometer = ref('')
+const odoPhoto = ref(null)         // the picture of the odometer; it travels with the reading
+const odoPhotoKb = ref(0)
 const busy = ref(false)
 const locating = ref(false)
 const error = ref('')
@@ -45,7 +48,38 @@ const duration = computed(() => {
   return h ? `${h}h ${mins % 60}m` : `${mins}m`
 })
 
-const ready = computed(() => !!fix.value && (!requireSelfie.value || !!selfie.value))
+// What still stands between the rep and Start day, in the words the popup shows. The odometer is
+// optional, but its reading and its photo are a pair: one without the other is not accepted.
+// `key` is the element the rep is sent to.
+const reading = computed(() => String(odometer.value).trim())
+const missing = computed(() => {
+  const out = []
+  if (!fix.value) out.push({ key: 'need-location', text: t('Your location is not captured. Tap the location box.') })
+  if (requireSelfie.value && !selfie.value) {
+    out.push({ key: 'need-photo', text: t('The start-of-day photo is not taken. Tap the photo box.') })
+  }
+  if (reading.value && !odoPhoto.value) {
+    out.push({ key: 'need-odometer', text: t('Odometer: add a photo of the reading.') })
+  } else if (!reading.value && odoPhoto.value) {
+    out.push({ key: 'need-odometer', text: t('Odometer: type the reading shown in the photo.') })
+  }
+  return out
+})
+const ready = computed(() => missing.value.length === 0)
+
+// Set the first time the rep taps Start day with something missing. Until then the boxes that are
+// needed are marked amber; after it they turn red, so the thing they skipped is the thing that stands out.
+const tried = ref(false)
+const popup = ref(false)
+const bad = (key) => tried.value && missing.value.some((m) => m.key === key)
+const needs = (key) => missing.value.some((m) => m.key === key)
+
+function closePopup() {
+  popup.value = false
+  // Take them to the first thing that is missing; the screen is tall enough to scroll.
+  const first = missing.value[0]
+  if (first) document.getElementById(first.key)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+}
 
 onMounted(async () => {
   const settings = (await getMeta('profile'))?.settings || {}
@@ -145,11 +179,40 @@ function useAnyway() {
   candidate.value = null
 }
 
+async function onOdoPhoto(event) {
+  const input = event.target
+  const file = input.files?.[0]
+  if (!file) return
+  error.value = ''
+  try {
+    const settings = (await getMeta('profile'))?.settings || {}
+    const out = await compress(file, {
+      maxKb: settings.photo_max_kb || 120,
+      maxPx: settings.photo_max_dimension_px || 1280,
+      stamp: await stampFor({ fix: fix.value, place: await territoryPlace() }),
+    })
+    odoPhoto.value = out.dataUrl
+    odoPhotoKb.value = out.kb
+  } catch {
+    error.value = t('Could not read that photo. Try taking it again.')
+  } finally {
+    input.value = ''
+  }
+}
+
 async function begin() {
   error.value = ''
-  if (!fix.value) return (error.value = t('Capture your location first.'))
-  if (requireSelfie.value && !selfie.value) {
-    return (error.value = t('Take the start-of-day photo first.'))
+  // The button is live even when something is missing: a button that is dead says nothing, and the
+  // rep reads it as the app being broken. Tapping it says exactly what is left.
+  if (!ready.value) {
+    tried.value = true
+    popup.value = true
+    return
+  }
+  // "14,250" and "14 250" are how people write it; neither is a number to the browser.
+  const km = reading.value ? Number(reading.value.replace(/[,\s]/g, '')) : null
+  if (km !== null && !Number.isFinite(km)) {
+    return (error.value = t('The odometer reading must be a number, like 14250.'))
   }
   busy.value = true
   try {
@@ -157,7 +220,8 @@ async function begin() {
       ...fix.value,
       selfie: selfie.value,
       selfie_face_check: faceNote.value || undefined,
-      odometer_start: odometer.value ? Number(odometer.value) : null,
+      odometer_start: km,
+      odometer_start_photo: odoPhoto.value || undefined,
     })
     // Home, which is Today for a rep and the Team board for a manager who starts a market day.
     router.replace(role.homeRoute.value)
@@ -184,8 +248,9 @@ async function begin() {
 
       <!-- Location. Not optional: a day that starts nowhere cannot be checked against
            anything the rep does afterwards. -->
-      <button type="button" class="tile" :class="{ done: fix }" :disabled="locating"
-              @click="locate">
+      <button id="need-location" type="button" class="tile"
+              :class="{ done: fix, need: needs('need-location'), bad: bad('need-location') }"
+              :disabled="locating" @click="locate">
         <span class="badge"><Icon :name="fix ? 'check' : 'pin'" size="22" /></span>
         <span class="tile-text">
           <b v-if="locating">{{ t('Getting a fix…') }}</b>
@@ -199,9 +264,11 @@ async function begin() {
           <span class="muted" v-else-if="!locating">{{ t('Tap to try again') }}</span>
         </span>
         <Icon v-if="fix" name="refresh" size="20" class="go" />
+        <span v-else-if="!locating" class="req">{{ t('Required') }}</span>
       </button>
 
-      <label class="tile" :class="{ done: selfie }">
+      <label id="need-photo" class="tile"
+             :class="{ done: selfie, need: needs('need-photo'), bad: bad('need-photo') }">
         <span class="badge"><Icon :name="selfie ? 'check' : 'camera'" size="22" /></span>
         <span class="tile-text">
           <b v-if="selfie" class="tnum">
@@ -211,8 +278,9 @@ async function begin() {
           <span class="muted tnum" v-if="selfie">
             {{ t('Taken at {at} · tap to retake', { at: selfieAt }) }}
           </span>
-          <span class="muted" v-else>{{ requireSelfie ? t('Required') : t('Optional') }}</span>
+          <span class="muted" v-else>{{ requireSelfie ? t('Tap to open the camera') : t('Optional') }}</span>
         </span>
+        <span v-if="!selfie && requireSelfie" class="req">{{ t('Required') }}</span>
         <input type="file" accept="image/*" capture="user" hidden @change="onSelfie" />
       </label>
 
@@ -224,16 +292,27 @@ async function begin() {
         </button>
       </div>
 
-      <div class="card">
-        <label class="lbl" for="odo">
-          {{ t('Odometer reading') }} <span class="muted">{{ t('(optional)') }}</span>
-        </label>
-        <div class="odo">
-          <input id="odo" v-model="odometer" inputmode="numeric" class="tnum"
-                 :placeholder="t('e.g. 14250')" />
-          <span class="unit">km</span>
+      <!-- The reading and the picture of it, side by side so the pair takes one row of screen. -->
+      <div id="need-odometer" class="card" :class="{ need: needs('need-odometer'), bad: bad('need-odometer') }">
+        <div class="odo-grid">
+          <div class="odo-reading">
+            <label class="lbl" for="odo">
+              {{ t('Odometer reading') }} <span class="muted">{{ t('(optional)') }}</span>
+            </label>
+            <div class="odo">
+              <input id="odo" v-model="odometer" inputmode="numeric" class="tnum"
+                     :placeholder="t('e.g. 14250')" />
+              <span class="unit">km</span>
+            </div>
+          </div>
+          <label class="odo-photo" :class="{ done: odoPhoto }">
+            <img v-if="odoPhoto" :src="odoPhoto" :alt="t('Odometer photo')" />
+            <Icon v-else name="camera" size="24" />
+            <span>{{ odoPhoto ? t('Retake') : t('Odometer photo') }}</span>
+            <input type="file" accept="image/*" capture="environment" hidden @change="onOdoPhoto" />
+          </label>
         </div>
-        <p class="muted hint">{{ t('Recorded with your day.') }}</p>
+        <p class="muted hint">{{ t('Reading and photo go together.') }}</p>
       </div>
 
       <!-- What the day asks of them, before they commit to it. Only what the route
@@ -274,16 +353,28 @@ async function begin() {
     </div>
 
     <div class="bottom">
-      <button class="btn-primary" :disabled="busy || !ready" @click="begin">
+      <button class="btn-primary" :class="{ waiting: !ready }" :disabled="busy" @click="begin">
         {{ busy ? t('Starting…') : t('Start day') }}
       </button>
       <p class="muted foot" v-if="!ready && !busy">
-        {{ !fix ? t('Capture your location to continue.') : t('Take the photo to continue.') }}
+        {{ missing[0].key === 'need-location' ? t('Capture your location to continue.')
+           : missing[0].key === 'need-photo' ? t('Take the photo to continue.')
+           : t('Finish the odometer photo and reading to continue.') }}
       </p>
       <p class="muted foot" v-else>
         {{ t('Your location is recorded through the day and stops when you finish.') }}
       </p>
     </div>
+
+    <!-- What is missing, said out loud. A sheet from the bottom like the rest of the app, with one
+         button, so there is nothing to misread. -->
+    <BottomSheet v-if="popup" :title="t('You cannot start yet')" @close="closePopup">
+      <p class="pop-lead">{{ t('Please do these first:') }}</p>
+      <ul class="pop-list">
+        <li v-for="m in missing" :key="m.key"><Icon name="alert" size="20" /> <span>{{ m.text }}</span></li>
+      </ul>
+      <button type="button" class="btn-primary" @click="closePopup">{{ t('OK, I will do it') }}</button>
+    </BottomSheet>
   </div>
 </template>
 
@@ -310,6 +401,19 @@ h2 { margin: 2px 0 0; font-size: 20px; overflow-wrap: anywhere; }
 .tile.done .badge { background: var(--ok); color: var(--surface); }
 .go { color: var(--muted); flex: none; }
 
+/* Needed and not done yet: amber. Tapped Start day without it: red, and it shakes once. Both
+   leave the 'done' green alone, so a finished box never looks like a problem. */
+.need { border: 2px solid var(--warn); background: var(--warn-soft); }
+.need .badge { background: var(--warn); color: var(--surface); }
+.bad { border-color: var(--crit); background: var(--crit-soft); animation: nudge .4s; }
+.bad .badge { background: var(--crit); color: var(--surface); }
+.req { flex: none; align-self: flex-start; font-size: 12px; font-weight: 700; letter-spacing: .04em;
+       text-transform: uppercase; padding: 3px 8px; border-radius: 4px;
+       background: var(--warn); color: var(--surface); }
+.bad .req { background: var(--crit); }
+@keyframes nudge { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
+@media (prefers-reduced-motion: reduce) { .bad { animation: none; } }
+
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 6px;
         padding: 14px; }
 .lbl { display: block; font-weight: 600; font-size: 16px; margin-bottom: 6px; }
@@ -318,6 +422,24 @@ h2 { margin: 2px 0 0; font-size: 20px; overflow-wrap: anywhere; }
 .unit { position: absolute; right: 14px; font-weight: 700; color: var(--muted);
         pointer-events: none; }
 .hint { margin: 6px 0 0; }
+/* Reading on the left, its picture on the right. Fixed width on the picture so a long number never
+   squeezes it, and the reading takes whatever is left. */
+.odo-grid { display: grid; grid-template-columns: 1fr 104px; gap: 12px; align-items: end; }
+.odo-reading { min-width: 0; }
+.odo-photo { display: grid; place-items: center; gap: 2px; align-content: center; height: 72px;
+             border: 1px dashed var(--primary); border-radius: 6px; color: var(--primary);
+             background: var(--primary-soft); font-size: 13px; font-weight: 600; cursor: pointer;
+             text-align: center; overflow: hidden; position: relative; }
+.odo-photo.done { border: 1px solid var(--ok); }
+.odo-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.odo-photo.done span { position: relative; z-index: 1; margin-top: 46px; padding: 1px 6px;
+                       background: rgba(0, 0, 0, .55); color: #fff; border-radius: 3px; }
+.pop-lead { margin: 0; font-weight: 600; }
+.pop-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+.pop-list li { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px;
+               border-radius: 6px; background: var(--crit-soft); color: var(--crit); }
+.pop-list li :deep(svg) { flex: none; }
+.btn-primary.waiting { opacity: .7; }
 
 .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .pill { flex: none; font-size: 14px; font-weight: 600; padding: 3px 8px; border-radius: 4px;
@@ -342,5 +464,6 @@ h2 { margin: 2px 0 0; font-size: 20px; overflow-wrap: anywhere; }
 .btn-primary { display: flex; align-items: center; justify-content: center; gap: 6px;
                padding: 14px; min-height: 52px; border-radius: 6px; }
 .btn-primary:disabled { opacity: 0.55; }
+.odo input { min-width: 0; }
 .foot { text-align: center; margin: 8px 0 0; }
 </style>
