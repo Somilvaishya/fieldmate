@@ -18,6 +18,7 @@ class FieldMateVisit(Document):
 
 	def validate(self):
 		self.assert_own_visit()
+		self.store_check_in_photo()
 		self.bound_times()
 		self.set_visit_date()
 		self.recompute_geo()
@@ -58,6 +59,27 @@ class FieldMateVisit(Document):
 			return
 		frappe.throw(
 			frappe._("You can only record your own visits."), frappe.PermissionError
+		)
+
+	def store_check_in_photo(self):
+		"""Turn a camera capture into a File, and keep the path.
+
+		`check_in_photo` is an Attach Image: varchar(140) holding a path, not bytes. The online
+		`check_in` already converts it, but a visit captured offline arrives through the sync
+		queue, which inserts the document directly and never touches that service - so a photo
+		went in whole and came back as "Data too long for column", the visit was parked as a
+		conflict and the rep was left with "1 needs attention". `FieldMate Day` has had the same
+		guard for its selfie all along.
+		"""
+		from fieldmate.services import files as file_service
+		from fieldmate.services import settings as settings_service
+
+		if not file_service.is_data_url(self.check_in_photo):
+			return
+		self.check_in_photo = file_service.attach_photo(
+			self.check_in_photo, filename=f"checkin-{self.name}",
+			doctype=self.doctype, name=self.name, fieldname="check_in_photo",
+			max_kb=settings_service.value("photo_max_kb"),
 		)
 
 	# ------------------------------------------------------------------ derived

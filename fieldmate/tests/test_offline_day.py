@@ -97,6 +97,90 @@ class TestOfflineDay(DayFixture):
 			"the visit must point at the real the day, not the client id",
 		)
 
+	def offline_visit(self, day_uuid, **overrides):
+		data = {
+			"docstatus": 1,
+			"outlet": self.outlet.name,
+			"field_user": self.rep.name,
+			"visit_date": today(),
+			"day": day_uuid,
+			"check_in_time": add_to_date(now_datetime(), minutes=-40),
+			"check_in_latitude": DELHI[0], "check_in_longitude": DELHI[1],
+			"check_out_time": now_datetime(),
+			"visit_outcome": "Order Taken",
+			"created_offline": 1,
+		}
+		data.update(overrides)
+		return {"doctype": "FieldMate Visit", "client_uuid": self.uid("VIS"), "data": data}
+
+	def test_the_check_in_photo_of_an_offline_visit_is_stored_as_a_file_not_a_blob(self):
+		"""`check_in_photo` is varchar(140). The phone sends the whole image as a data URL.
+
+		The online check-in turns it into a File, but an offline visit comes through the sync
+		queue, which inserts the document directly. It came back as "Data too long for column
+		'check_in_photo'", the visit was parked as a conflict, and the rep saw "1 needs
+		attention" over a shop they had really visited. The day has always had this guard.
+		"""
+		day = self.push([self.day_record(self.uid("DAY"))])["results"][0]
+		self.track("FieldMate Day", day["name"])
+
+		visit = self.push([self.offline_visit(day["name"], check_in_photo=PIXEL)])["results"][0]
+		self.assertEqual(visit["status"], "created",
+		                 f"rejected: {visit.get('code')} {visit.get('message')}")
+		self.track("FieldMate Visit", visit["name"])
+
+		photo = frappe.db.get_value("FieldMate Visit", visit["name"], "check_in_photo")
+		self.assertTrue(photo.startswith("/private/files/"), photo[:40])
+		self.assertEqual(
+			frappe.db.get_value("File", {"file_url": photo},
+			                    ["attached_to_doctype", "attached_to_name", "is_private"]),
+			("FieldMate Visit", visit["name"], 1),
+		)
+
+	def test_an_offline_visit_without_a_photo_still_lands(self):
+		day = self.push([self.day_record(self.uid("DAY"))])["results"][0]
+		self.track("FieldMate Day", day["name"])
+
+		visit = self.push([self.offline_visit(day["name"])])["results"][0]
+		self.assertEqual(visit["status"], "created")
+		self.track("FieldMate Visit", visit["name"])
+		self.assertFalse(frappe.db.get_value("FieldMate Visit", visit["name"], "check_in_photo"))
+
+	def test_a_record_naming_a_visit_by_its_phone_id_finds_it_in_an_earlier_batch(self):
+		"""The parent landed on its own, and the child names it by the id the phone gave it.
+
+		A visit started with no signal is told to the server as soon as the signal returns, while
+		an audit or an order queued earlier still names it by that phone-side id. Looked up by
+		server name only, the child was answered "held" for a parent that had been here for
+		minutes, and sat in the queue for good.
+		"""
+		day = self.push([self.day_record(self.uid("DAY"))])["results"][0]
+		self.track("FieldMate Day", day["name"])
+		visit_record = self.offline_visit(day["name"])
+		visit = self.push([visit_record])["results"][0]
+		self.assertEqual(visit["status"], "created")
+		self.track("FieldMate Visit", visit["name"])
+
+		audit = self.push([{
+			"doctype": "FieldMate Merchandising Audit",
+			"client_uuid": self.uid("AUD"),
+			"data": {
+				"docstatus": 1, "outlet": self.outlet.name, "field_user": self.rep.name,
+				"audit_date": today(),
+				"visit": visit_record["client_uuid"],       # the phone's id, not the server name
+				"created_offline": 1,
+			},
+		}])["results"][0]
+
+		self.assertNotEqual(audit.get("code"), "MISSING_PARENT",
+		                    "the visit is here; it is named by its phone-side id")
+		self.assertEqual(audit["status"], "created",
+		                 f"rejected: {audit.get('code')} {audit.get('message')}")
+		self.track("FieldMate Merchandising Audit", audit["name"])
+		self.assertEqual(
+			frappe.db.get_value("FieldMate Merchandising Audit", audit["name"], "visit"),
+			visit["name"], "the link is rebuilt to the server name")
+
 	def test_a_visit_whose_day_has_not_arrived_is_held_not_lost(self):
 		pushed = self.push([{
 			"doctype": "FieldMate Visit",
