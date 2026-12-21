@@ -19,6 +19,7 @@ A day cannot be started in the future.,दिन भविष्य में �
 A deposit cannot be confirmed by the person who declared it.,जमा की पुष्टि वो नहीं कर सकता जिसने उसे घोषित किया।
 A deposit with nothing in it is not a deposit.,खाली जमा जमा नहीं होता।
 A field user cannot report to themselves.,कोई फ़ील्ड यूज़र खुद को रिपोर्ट नहीं कर सकता।
+A number change is either Approved or Rejected.,नंबर बदलने की माँग या तो मंज़ूर होती है या नामंज़ूर।
 A payout cannot be negative. Nobody owes us for a bad month.,भुगतान ऋणात्मक नहीं हो सकता। बुरे महीने के लिए कोई हमारा कर्ज़दार नहीं होता।
 A payout is either Approved or Rejected.,भुगतान या तो मंज़ूर होता है या नामंज़ूर।
 A plan cannot span more than {0} days. Generate one month at a time.,एक प्लान {0} दिन से ज़्यादा का नहीं हो सकता। एक बार में एक महीना बनाएँ।
@@ -62,15 +63,19 @@ Credit could not be checked because no company is set against your login. This o
 Credit note {0} stands against this claim. Reverse that before cancelling the claim underneath it.,इस दावे के सामने क्रेडिट नोट {0} खड़ा है। उसके नीचे का दावा रद्द करने से पहले उसे उलटें।
 Date,तारीख़
 Days Out,बाहर के दिन
+Deciding a number change is the sales head's job.,नंबर बदलने का फ़ैसला सेल्स हेड करते हैं।
 Delivery ends before it starts.,डिलीवरी शुरू होने से पहले खत्म हो जाती है।
 Delivery starts before booking opens. A season is booked in advance of its deliveries - check the dates.,डिलीवरी बुकिंग खुलने से पहले शुरू हो जाती है। सीज़न अपनी डिलीवरी से पहले बुक होता है - तारीख़ें देखें।
 "Discount ceiling must be above zero, or every order with any scheme on it needs approval.","छूट की ऊपरी सीमा शून्य से ऊपर होनी चाहिए, वरना किसी भी स्कीम वाले हर ऑर्डर को मंज़ूरी चाहिए।"
 Dispatching a season takes stock out of the warehouse. Only {0} can do that.,सीज़न भेजने पर स्टॉक वेयरहाउस से निकलता है। यह सिर्फ़ {0} कर सकते हैं।
 Distance (m),दूरी (मी)
 "Enable at least one kind of sale. With neither, a rep cannot book anything at all.",कम से कम एक तरह की बिक्री चालू करें। दोनों बंद होने पर रेप कुछ भी बुक नहीं कर सकता।
+Enter a 10 digit number.,10 अंकों का नंबर लिखें।
 "Enter your invoice number. It is the only thread from this order to the bill you raised, and nobody can reconstruct it later.","अपना इनवॉइस नंबर डालें। यह इस ऑर्डर से आपके बनाए बिल तक का एक ही धागा है, और बाद में कोई इसे जोड़ नहीं सकता।"
+Enter your name.,अपना नाम लिखें।
 Exception,छूट
 "Expense Claim has no {0} field on this site, so a settlement cannot be posted without risking a duplicate. Run bench migrate.","इस साइट के एक्सपेंस क्लेम में {0} फ़ील्ड नहीं है, इसलिए निपटान पोस्ट करने पर नक़ल बन सकती है। bench migrate चलाएँ।"
+Fill in all three boxes.,तीनों खाने भरें।
 Flagged For,किस लिए निशान
 Generate the days before submitting this plan.,यह प्लान सबमिट करने से पहले दिन बनाएँ।
 Geo Fence Radius must be between 10 and 5000 metres.,जियो फ़ेंस का दायरा 10 से 5000 मीटर के बीच होना चाहिए।
@@ -104,6 +109,7 @@ Nothing is left to claim between {0} and {1}.,{0} और {1} के बीच �
 Nothing left to ship against it.,इसके सामने भेजने को कुछ नहीं बचा।
 Nothing on it left to bill.,इस पर बिल करने को कुछ नहीं बचा।
 Off the planned beat,तय बीट से बाहर
+Old password is not right.,पुराना पासवर्ड सही नहीं है।
 Only a booking can top up another booking. This order is not one - check that its date falls inside a season's booking window.,सिर्फ़ कोई बुकिंग दूसरी बुकिंग को टॉप अप कर सकती है। यह ऑर्डर बुकिंग नहीं है - देखें कि इसकी तारीख़ किसी सीज़न की बुकिंग अवधि में आती है।
 Only a manager can approve a new shop.,नई दुकान को सिर्फ़ मैनेजर मंज़ूर कर सकता है।
 Only a submitted claim can be approved or rejected.,सिर्फ़ सबमिट हुए दावे को मंज़ूर या नामंज़ूर किया जा सकता है।
@@ -119,6 +125,7 @@ Outside the shop's range,दुकान की सीमा के बाहर
 "Payment Entry has no {0} field on this site, so a retried deposit could pay twice. Install the FieldMate custom fields and try again.","इस साइट की पेमेंट एंट्री में {0} फ़ील्ड नहीं है, इसलिए दोबारा भेजा गया जमा दो बार भुगतान कर सकता है। FieldMate के कस्टम फ़ील्ड इंस्टॉल करके दोबारा कोशिश करें।"
 Pick a period of three months or less.,तीन महीने या उससे कम की अवधि चुनें।
 Plan Compliance,प्लान अनुपालन
+Please sign in again.,कृपया दोबारा साइन इन करें।
 Please sign in.,कृपया साइन इन करें।
 Productive,उपजाऊ
 Raised automatically at check-in on visit {0}.,विज़िट {0} के चेक इन पर अपने आप उठाया गया।
@@ -154,6 +161,7 @@ Rows {0} and {1} both use the code {2}. One answer cannot belong to two question
 "Sales Order has no {0} field on this site, so an order cannot be posted without risking a duplicate. Install the FieldMate fixtures and run bench migrate.","इस साइट के सेल्स ऑर्डर में {0} फ़ील्ड नहीं है, इसलिए ऑर्डर पोस्ट करने पर नक़ल बन सकती है। FieldMate के फ़िक्स्चर इंस्टॉल करके bench migrate चलाएँ।"
 Say why it was rejected. A bare rejection is a phone call.,बताएँ क्यों नामंज़ूर हुआ। बिना कारण नामंज़ूरी एक फ़ोन कॉल है।
 Say why you are rejecting it. The rep has to tell the shop something.,बताएँ आप इसे क्यों नामंज़ूर कर रहे हैं। रेप को दुकान से कुछ कहना होता है।
+"Say why, so the rep is told.","वजह लिखें, ताकि उन्हें बताई जा सके।"
 Say why. A rejected expense with no reason is a grievance.,कारण बताएँ। बिना कारण नामंज़ूर खर्च एक शिकायत है।
 Say why. A rejected incentive with no reason is a grievance.,कारण बताएँ। बिना कारण नामंज़ूर इंसेंटिव एक शिकायत है।
 "Scope row {0} excludes everywhere, which switches the scheme off without saying so. Name what it excludes, or delete the row.","स्कोप पंक्ति {0} हर जगह को बाहर कर देती है, जो स्कीम को चुपचाप बंद कर देता है। बताएँ क्या बाहर है, या पंक्ति हटा दें।"
@@ -186,7 +194,11 @@ That claim belongs to another rep.,वो दावा किसी दूसर
 That collection was never recorded.,वो वसूली कभी दर्ज नहीं हुई।
 That customer was not found.,वो ग्राहक नहीं मिला।
 That deposit has not been declared yet.,वो जमा अभी घोषित नहीं हुआ।
+That is already your number.,यही आपका नंबर है।
+That name is too long.,यह नाम बहुत लंबा है।
+That number is already in use.,यह नंबर पहले से किसी और के पास है।
 That party no longer exists.,वो पार्टी अब मौजूद नहीं है।
+That password is too easy to guess. Make it longer.,यह पासवर्ड आसानी से अंदाज़ा लगाया जा सकता है। इसे लंबा करें।
 That photo could not be read. Take it again.,वो फ़ोटो पढ़ी नहीं जा सकी। दोबारा लें।
 That photo is not in a format we can read. Take it again.,वो फ़ोटो ऐसे रूप में नहीं है जिसे हम पढ़ सकें। दोबारा लें।
 That photo is not one you took. Take the photo again.,यह फ़ोटो आपकी खींची हुई नहीं है। फ़ोटो दोबारा खींचें।
@@ -198,6 +210,8 @@ That shop was not found.,वो दुकान नहीं मिली।
 "That visit was cancelled, so the photo cannot be attached.","वो विज़िट रद्द हो गई थी, इसलिए फ़ोटो नहीं जोड़ी जा सकती।"
 The claim period ends before it starts.,दावे की अवधि शुरू होने से पहले खत्म हो जाती है।
 The depot has already {0} this order. Ask them to raise a return - cancelling it here would leave their paperwork with nothing behind it.,डिपो ने इस ऑर्डर को पहले ही {0} कर दिया है। उनसे रिटर्न बनवाएँ - इसे यहाँ रद्द करने पर उनके काग़ज़ों के पीछे कुछ नहीं बचेगा।
+The new password must be different from the old one.,नया पासवर्ड पुराने से अलग होना चाहिए।
+"The odometer reading and its photo go together. Add both, or leave both out.","ओडोमीटर की रीडिंग और उसकी फ़ोटो साथ-साथ चलती हैं। दोनों दें, या दोनों छोड़ दें।"
 The period ends before it starts.,अवधि शुरू होने से पहले खत्म हो जाती है।
 The scheme expires before it starts.,स्कीम शुरू होने से पहले ही खत्म हो जाती है।
 "The top slab stops at {0}%. Mark it open ended, or a rep who does better than that earns nothing at all.","सबसे ऊपरी स्लैब {0}% पर रुक जाता है। उसे खुला करें, वरना उससे बेहतर करने वाले रेप को कुछ भी नहीं मिलेगा।"
@@ -207,6 +221,7 @@ The {0} target is zero. A target nobody can miss is not a target.,{0} का ल
 There are two {0} targets for {1}.,{1} के लिए दो {0} लक्ष्य हैं।
 There is a gap between slab {0} and slab {1}. A rep landing between {2}% and {3}% would earn nothing.,स्लैब {0} और स्लैब {1} के बीच खाली जगह है। {2}% और {3}% के बीच आने वाले रेप को कुछ नहीं मिलेगा।
 "There is no price list for {0}, so there is nothing to show them. {1}","{0} के लिए कोई प्राइस लिस्ट नहीं है, इसलिए उन्हें दिखाने को कुछ नहीं। {1}"
+There is nothing to save.,सेव करने के लिए कुछ नहीं है।
 These items are not on file any more: {0}. Refresh the catalogue and try again.,ये आइटम अब फ़ाइल पर नहीं हैं: {0}। कैटलॉग रिफ़्रेश करके दोबारा कोशिश करें।
 "These items have no pack size set for the unit the order is in: {0}. Book them in the base unit, or ask your manager to set the conversion.","ऑर्डर जिस यूनिट में है, उसके लिए इन आइटमों का पैक साइज़ तय नहीं है: {0}। इन्हें बेस यूनिट में बुक करें, या अपने मैनेजर से कन्वर्ज़न तय करवाएँ।"
 This booking needs {0} up front and {1} has been received. It is held until the balance of {2} is collected.,इस बुकिंग के लिए पहले {0} चाहिए और {1} मिला है। {2} की बाकी रकम आने तक यह रुकी है।
@@ -218,6 +233,7 @@ This collection is already inside a confirmed deposit. Reverse the deposit first
 This could not be saved. It is kept for your manager to look at.,यह सेव नहीं हो सका। इसे आपके मैनेजर के देखने के लिए रख लिया गया है।
 This deposit is confirmed and its payments are posted. Reverse those first rather than cancelling the declaration underneath them.,यह जमा पुष्ट है और इसके भुगतान पोस्ट हो चुके हैं। उनके नीचे की घोषणा रद्द करने की जगह पहले उन्हें उलटें।
 This device is no longer active. Sign in again to continue.,यह डिवाइस अब चालू नहीं है। जारी रखने के लिए दोबारा साइन इन करें।
+This has already been decided.,इस पर फ़ैसला हो चुका है।
 This is not your visit.,यह आपकी विज़िट नहीं है।
 This is only for the field team.,यह सिर्फ़ फ़ील्ड टीम के लिए है।
 This link has expired. Ask for a new one.,यह लिंक खत्म हो गया। नया माँगें।
@@ -255,6 +271,9 @@ This shop was rejected by your manager.,यह दुकान आपके म�
 This visit is already finished.,यह विज़िट पहले ही खत्म हो चुकी है।
 Tick which collections are in this deposit.,टिक करें इस जमा में कौन सी वसूलियाँ हैं।
 To date is before from date.,"To date, from date से पहले है।"
+Too many wrong tries. Wait a few minutes and try again.,बहुत ज़्यादा गलत कोशिशें हो गईं। कुछ मिनट रुककर दोबारा कोशिश करें।
+Use at least 8 letters or numbers.,कम से कम 8 अक्षर या अंक रखें।
+Use letters and spaces in your name.,नाम में सिर्फ़ अक्षर और खाली जगह रखें।
 Valid To cannot be before Valid From.,"Valid To, Valid From से पहले नहीं हो सकता।"
 Value,मूल्य
 Value Sold,बेचा हुआ मूल्य
@@ -272,6 +291,7 @@ You are still checked in at {0}. Check out from there first.,आप अभी �
 You can only record your own visits.,आप सिर्फ़ अपनी विज़िट दर्ज कर सकते हैं।
 You cannot approve your own claim.,आप अपना ही दावा मंज़ूर नहीं कर सकते।
 You cannot approve {0} against a claim for {1}.,{1} के दावे के सामने आप {0} मंज़ूर नहीं कर सकते।
+You cannot decide your own number.,आप अपने ही नंबर पर फ़ैसला नहीं कर सकते।
 You have already filed a {0} claim for {1} ({2}).,आपने {1} के लिए {0} दावा पहले ही दाखिल कर दिया है ({2})।
 You have already finished today. Ask your manager if you need it reopened.,आप आज का काम खत्म कर चुके हैं। दोबारा खोलना हो तो अपने मैनेजर से कहें।
 You have put {0} against bills but only collected {1}. One of the two is wrong.,आपने बिलों के सामने {0} रखा है पर वसूला सिर्फ़ {1}। दोनों में से एक गलत है।

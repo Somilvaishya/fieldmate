@@ -135,7 +135,12 @@ export async function start(payload) {
     location_provider: payload.location_provider ?? null,
     is_mock_location: payload.is_mock_location ? 1 : 0,
     selfie: payload.selfie || undefined,
+    // What the phone said about the selfie ('Passed' / 'Unchecked' / 'Overridden'). A note, not
+    // a gate: the server drops a value it does not know rather than refusing the day.
+    selfie_face_check: payload.selfie_face_check || undefined,
     odometer_start: payload.odometer_start ?? null,
+    // The picture of the odometer, a data URL like the selfie; the server makes it a File.
+    odometer_start_photo: payload.odometer_start_photo || undefined,
     device_id: device,
     created_offline: 1,
   }, { clientUuid })

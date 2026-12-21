@@ -268,3 +268,20 @@ class TestADayBelongsToItsDate(DayFixture):
 		self.stale_day()
 		with self.assertRaises(frappe.ValidationError):
 			day_service.end(self.rep.name, {})
+
+
+class TestSelfieFaceCheckNote(DayFixture):
+	"""The note the phone sends about the selfie, on the online path."""
+
+	def test_an_online_start_keeps_the_note(self):
+		opened = self.start_day(selfie_face_check="Passed")
+		self.assertEqual(
+			frappe.db.get_value("FieldMate Day", opened["day"], "selfie_face_check"), "Passed")
+
+	def test_an_online_start_with_an_odd_note_still_opens_the_day(self):
+		opened = self.start_day(selfie_face_check="something else")
+		self.assertTrue(opened["created"])
+		self.assertFalse(frappe.db.get_value("FieldMate Day", opened["day"], "selfie_face_check"))
+
+	def test_an_online_start_with_no_note_still_opens_the_day(self):
+		self.assertTrue(self.start_day()["created"])

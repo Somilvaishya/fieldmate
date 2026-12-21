@@ -344,6 +344,20 @@ export const api = {
   teamResolveConflict: (conflict, resolution, notes) =>
     call('team.resolve_conflict', { conflict, resolution, notes }, { post: true }),
 
+  // ------------------------------------------------------------- the Me screen
+  //
+  // None of these takes a user: each one is about whoever is signed in. All of them are online
+  // only. A password cannot be changed "later", and a name or number queued on a phone and sent
+  // days afterwards would land on whatever the record had become by then.
+  profileMine: () => call('profile.mine'),
+  profileSave: (payload) => call('profile.save_details', payload, { post: true }),
+  // The number only asks. The old one keeps working until the Sales Head has looked at it.
+  profileRequestMobile: (newMobileNo, reason) =>
+    call('profile.request_mobile', { new_mobile_no: newMobileNo, reason }, { post: true }),
+  profileChangePassword: (oldPassword, newPassword) =>
+    call('profile.change_password',
+         { old_password: oldPassword, new_password: newPassword }, { post: true }),
+
   // The Plan tab: the team's month and its beats. Online only, like the approvals - a plan is
   // something the rep's phone pulls, and one sitting unsent on the manager's is a plan nobody has.
   planOverview: (month, territory) => call('plan.overview', { month, territory }),

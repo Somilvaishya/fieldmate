@@ -9,6 +9,7 @@ from fieldmate import compat
 from fieldmate.api._base import API_VERSION, Err, FieldMateError, endpoint, ok
 from fieldmate.services import field_user as field_user_service
 from fieldmate.services import party as party_service
+from fieldmate.services import profile as profile_service
 from fieldmate.services import settings as settings_service
 
 FIELDMATE_ROLES = (
@@ -165,6 +166,9 @@ def bootstrap(**kwargs):
 			"capabilities": compat.capabilities(),
 			"settings": settings_service.client_settings(),
 			"field_user": field_user_service.profile(),
+			# The three things the Me screen lets a person change, and any number still waiting on
+			# the office. Read here so the screen draws from one call.
+			"details": profile_service.summary(),
 			# What a rep reads out at a counter about their depots: who the order goes to, when
 			# they dispatch, how long the shop has to pay. It rides here rather than in the sync
 			# registry because a FieldMate endpoint can choose which Customer fields leave the

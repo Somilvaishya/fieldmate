@@ -1,6 +1,10 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { VitePWA } from 'vite-plugin-pwa'
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 // The whole app ships under /assets/fieldmate/pwa/ and nothing lives in www/.
 //
@@ -19,10 +23,56 @@ import { VitePWA } from 'vite-plugin-pwa'
 // server-side rewrite is needed. /fieldmate stays as a small redirect for people typing it.
 const BASE = '/assets/fieldmate/pwa/'
 
+// The selfie face check. Its detector is 14 MB, so it is **not** part of the app bundle and not
+// precached: it is served as plain files under BASE + 'face/', loaded on demand, and kept by the
+// service worker the first time it is fetched (see `runtimeCaching` below). A phone that has
+// never fetched it simply skips the check - see src/lib/faceGate.js.
+//
+// Emitted verbatim, never bundled: face_check.js finds its neighbours through import.meta.url.
+const here = dirname(fileURLToPath(import.meta.url))
+const FROM_NPM = resolve(here, 'node_modules/@mediapipe/tasks-vision')
+const FACE_FILES = [
+  // [where it comes from, the name it is served under]
+  [resolve(here, 'face/face_check.js'), 'face_check.js'],
+  [resolve(here, 'face/blaze_face_short_range.tflite'), 'blaze_face_short_range.tflite'],
+  [resolve(FROM_NPM, 'vision_bundle.mjs'), 'vision_bundle.js'],
+  [resolve(FROM_NPM, 'wasm/vision_wasm_internal.js'), 'vision_wasm_internal.js'],
+  [resolve(FROM_NPM, 'wasm/vision_wasm_internal.wasm'), 'vision_wasm_internal.wasm'],
+  [resolve(FROM_NPM, 'LICENSE'), 'LICENSE-mediapipe.txt'],
+  [resolve(FROM_NPM, 'NOTICE'), 'NOTICE-mediapipe.txt'],
+]
+// What the browser must not keep an old copy of: /assets is cached hard, and the files are not
+// renamed with a hash, so the app asks for them with ?v=<this>. It changes when any file does.
+const faceVersion = createHash('sha1')
+  .update(FACE_FILES.map(([from]) => readFileSync(from)).reduce((a, b) => Buffer.concat([a, b])))
+  .digest('hex')
+  .slice(0, 10)
+
+function faceEngine() {
+  return {
+    name: 'fieldmate-face-engine',
+    // .js, not .mjs: Frappe Cloud serves .mjs as application/octet-stream with nosniff and a
+    // browser then refuses to run the module.
+    generateBundle() {
+      for (const [from, name] of FACE_FILES) {
+        this.emitFile({ type: 'asset', fileName: `face/${name}`, source: readFileSync(from) })
+      }
+    },
+  }
+}
+
 export default defineConfig({
   base: BASE,
+  define: {
+    __FACE_VERSION__: JSON.stringify(faceVersion),
+    // Shown at the foot of the Me screen, so a rep reading it out on the phone to the office is
+    // reading the build they are actually running.
+    __APP_VERSION__: JSON.stringify(
+      JSON.parse(readFileSync(resolve(here, 'package.json'), 'utf8')).version),
+  },
   plugins: [
     vue(),
+    faceEngine(),
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: 'auto',
@@ -59,11 +109,19 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,gif,woff2,webmanifest}'],
+        // The face detector is fetched when it is first wanted, not with every install of the app.
+        globIgnores: ['face/**'],
         navigateFallback: BASE + 'index.html',
         navigateFallbackAllowlist: [/^\/assets\/fieldmate\/pwa\//],
         // API responses are never cached. A stale order is worse than no order.
         runtimeCaching: [
           { urlPattern: /\/api\/method\//, handler: 'NetworkOnly' },
+          // The selfie face detector: kept the first time it is fetched, so the check also works
+          // with no signal on the days after. Never precached - it is 14 MB.
+          { urlPattern: /\/assets\/fieldmate\/pwa\/face\//, handler: 'CacheFirst',
+            options: { cacheName: 'face-engine',
+                       expiration: { maxEntries: 10 },
+                       cacheableResponse: { statuses: [200] } } },
           // Street tiles the rep has already seen keep showing when the signal drops.
           { urlPattern: /^https:\/\/tile\.openstreetmap\.org\//, handler: 'CacheFirst',
             options: { cacheName: 'osm-tiles',

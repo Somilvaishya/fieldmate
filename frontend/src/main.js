@@ -104,6 +104,9 @@ const router = createRouter({
     { path: '/showcase', component: () => import('./screens/Showcase.vue'), name: 'showcase' },
     { path: '/money', component: () => import('./screens/Money.vue'), name: 'money' },
     { path: '/me', component: () => import('./screens/Me.vue'), name: 'me' },
+    // The two screens behind it. The password is a sheet on Me, not a screen of its own.
+    { path: '/me/details', component: () => import('./screens/MyDetails.vue'), name: 'me-details' },
+    { path: '/me/phone', component: () => import('./screens/PhoneReady.vue'), name: 'me-phone' },
 
     // The manager's two. A manager has no Desk, so these hold every decision they used to take
     // there. `manager` marks them for the guard below - the server refuses a rep anyway, but a

@@ -64,11 +64,14 @@ describe('who the Me screen says you are', () => {
     expect((await screen()).find('.who .dim').text()).toContain('Delhi West')
   })
 
-  it("shows today's call target and the beat it came from", async () => {
+  it('no longer carries the call-target tiles', async () => {
+    // Taken off on purpose when the screen was simplified for a rep who reads slowly: "selling
+    // as" and the day's call target are on the Today and cockpit screens, where they are acted
+    // on. This screen is who you are and how your phone is - nothing to count.
     payload = bootstrapFor({ designation: 'Field Rep', roles: ['FieldMate Field Rep'], isRep: true })
-    const facts = (await screen()).find('.facts').text()
-    expect(facts).toContain('18')
-    expect(facts).toContain('Rohini Monday')
+    const w = await screen()
+    expect(w.find('.facts').exists()).toBe(false)
+    expect(w.text()).not.toContain('Rohini Monday')
   })
 
   it('shows the support line from settings', async () => {
