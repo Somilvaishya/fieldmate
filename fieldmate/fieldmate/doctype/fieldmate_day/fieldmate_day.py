@@ -17,6 +17,7 @@ class FieldMateDay(Document):
 
 	def validate(self):
 		self.store_selfie()
+		self.clean_selfie_face_check()
 		self.check_coordinates()
 
 		if getdate(self.day_date) > getdate(frappe.utils.today()):
@@ -61,6 +62,18 @@ class FieldMateDay(Document):
 			doctype=self.doctype, name=self.name, fieldname="selfie",
 			max_kb=settings_service.value("photo_max_kb"),
 		)
+
+	def clean_selfie_face_check(self):
+		"""Keep what the phone said about the selfie, or nothing - never a refusal.
+
+		The value is a note from the phone, and the phone is not the place this is decided. A
+		Select refuses a value outside its options, and here that refusal would stop the whole
+		day from starting over a word on a read-only field - the one outcome this check exists
+		never to cause. So anything unrecognised, from an older or newer app, is dropped.
+		"""
+		allowed = ("Passed", "Unchecked", "Overridden")
+		if self.get("selfie_face_check") not in allowed:
+			self.selfie_face_check = None
 
 	def before_submit(self):
 		# One open day per rep. Two would split the day's work across records and double-count

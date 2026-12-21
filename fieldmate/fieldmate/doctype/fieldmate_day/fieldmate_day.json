@@ -23,6 +23,7 @@
   "is_mock_location",
   "location_provider",
   "selfie",
+  "selfie_face_check",
   "start_checkin",
   "section_end",
   "end_time",
@@ -164,6 +165,15 @@
    "fieldname": "selfie",
    "fieldtype": "Attach Image",
    "label": "Selfie"
+  },
+  {
+   "description": "What the phone said about the selfie. Passed: one face was found. Unchecked: the phone could not run the check (offline, an old phone), which never stops a day. Overridden: the check found no single face and the rep used the photo after retaking it. Told by the phone, so it is a prompt for a manager, not proof.",
+   "fieldname": "selfie_face_check",
+   "fieldtype": "Select",
+   "label": "Selfie Face Check",
+   "no_copy": 1,
+   "options": "\nPassed\nUnchecked\nOverridden",
+   "read_only": 1
   },
   {
    "fieldname": "start_checkin",
@@ -397,7 +407,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-23 20:00:00.000000",
+ "modified": "2026-12-21 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "FieldMate",
  "name": "FieldMate Day",

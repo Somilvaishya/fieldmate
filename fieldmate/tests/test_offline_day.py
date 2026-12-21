@@ -62,6 +62,29 @@ class TestOfflineDay(DayFixture):
 		selfie = frappe.db.get_value("FieldMate Day", result["name"], "selfie")
 		self.assertTrue(selfie.startswith(("/files/", "/private/files/")), selfie[:40])
 
+	def test_the_phones_note_on_the_selfie_is_kept(self):
+		"""'Passed' / 'Unchecked' / 'Overridden' reaches the day, so a manager can see which."""
+		result = self.push([self.day_record(self.uid("DAY"), selfie_face_check="Overridden")])["results"][0]
+		self.assertEqual(result["status"], "created", result)
+		self.track("FieldMate Day", result["name"])
+		self.assertEqual(
+			frappe.db.get_value("FieldMate Day", result["name"], "selfie_face_check"), "Overridden")
+
+	def test_a_note_the_server_does_not_know_never_stops_the_day(self):
+		"""The check must never be the reason a day does not start. A Select refuses a value
+		outside its options, so an older or newer app saying something else is dropped instead."""
+		result = self.push([self.day_record(self.uid("DAY"), selfie_face_check="Verified!")])["results"][0]
+		self.assertEqual(result["status"], "created", result)
+		self.track("FieldMate Day", result["name"])
+		self.assertFalse(frappe.db.get_value("FieldMate Day", result["name"], "selfie_face_check"))
+
+	def test_a_day_with_no_note_still_starts(self):
+		"""An app from before the check, or a phone that never ran it, sends nothing."""
+		result = self.push([self.day_record(self.uid("DAY"))])["results"][0]
+		self.assertEqual(result["status"], "created", result)
+		self.track("FieldMate Day", result["name"])
+		self.assertFalse(frappe.db.get_value("FieldMate Day", result["name"], "selfie_face_check"))
+
 	def test_a_visit_queued_against_the_queued_day_resolves_in_one_batch(self):
 		"""The day and its visits arrive together, and the link is rebuilt server-side."""
 		day_uuid = self.uid("DAY")

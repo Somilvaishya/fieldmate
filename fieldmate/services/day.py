@@ -133,6 +133,7 @@ def start(field_user: str, payload: dict) -> dict:
 		"is_mock_location": cint(payload.get("is_mock_location")),
 		"location_provider": payload.get("location_provider"),
 		"odometer_start": payload.get("odometer_start"),
+		"selfie_face_check": payload.get("selfie_face_check"),
 		"device_id": payload.get("device_id"),
 		"journey_plan": planned.get("journey_plan"),
 		"planned_beat": planned.get("beat"),

@@ -39,3 +39,5 @@ fieldmate.patches.send_depots_to_their_portal
 fieldmate.patches.trail_pings_on_their_own_day
 # Live tracking settings get a stored value, so an absent row never reads as "off" or as 0.
 fieldmate.patches.live_tracking_defaults
+# The selfie face check gets a stored value, so an absent row never reads as "off".
+fieldmate.patches.selfie_face_check_default
