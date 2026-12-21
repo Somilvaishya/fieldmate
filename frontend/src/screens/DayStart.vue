@@ -5,6 +5,7 @@ import { ApiError } from '../api/client'
 import { getPosition } from '../lib/geo'
 import { compress } from '../lib/image'
 import { stampFor, territoryPlace } from '../lib/photoStamp'
+import { verifySelfie, warmUp as warmFaceCheck, noteFor, RETAKES_BEFORE_OVERRIDE } from '../lib/faceGate'
 import { getMeta } from '../db'
 import * as dayStore from '../stores/day'
 import * as role from '../stores/role'
@@ -21,6 +22,15 @@ const busy = ref(false)
 const locating = ref(false)
 const error = ref('')
 const requireSelfie = ref(true)
+
+// The face check on the selfie. It only ever asks - see lib/faceGate.js - so none of this can stand
+// between a rep and Start day except the detector saying, twice, that the photo has no single face.
+const checking = ref(false)
+const faceNote = ref('')          // what the server is told: Passed / Unchecked / Overridden / nothing
+const faceProblem = ref('')       // why the photo was not taken, in words the rep can act on
+const faceFails = ref(0)          // retakes that failed in a row
+const candidate = ref(null)       // the last photo that failed, kept so "use anyway" has one to use
+const canOverride = computed(() => faceFails.value >= RETAKES_BEFORE_OVERRIDE && !!candidate.value)
 
 const planned = dayStore.plannedToday
 
@@ -43,6 +53,10 @@ onMounted(async () => {
   // `false !== 0` - so a site that switched the selfie off still forced one, and told the
   // rep it was required while the server would have accepted the day without it.
   requireSelfie.value = settings.require_day_start_selfie !== false
+  // Fetch and start the detector while the rep is still getting a location fix, so the check is
+  // quick when the photo arrives. With no signal and nothing kept from an earlier day this simply
+  // fails, quietly, and the photo is taken unchecked.
+  warmFaceCheck(settings)
   await dayStore.refresh().catch(() => {})
   // Ask for the fix straight away. It is needed either way, and the permission prompt is
   // better answered while the rep is looking at the screen than after they tap Start.
@@ -62,26 +76,73 @@ async function locate() {
 }
 
 async function onSelfie(event) {
-  const file = event.target.files?.[0]
+  // Held now: by the time the photo has been looked at, the event has finished and `target` may
+  // no longer point at the input.
+  const input = event.target
+  const file = input.files?.[0]
   if (!file) return
   error.value = ''
+  faceProblem.value = ''
   try {
     const settings = (await getMeta('profile'))?.settings || {}
+    // Looked at before it is shrunk and stamped: the stamp is written over the bottom of the
+    // picture, and the detector should see the face as the camera took it.
+    checking.value = true
+    const verdict = await verifySelfie(file, settings)
+    checking.value = false
     const out = await compress(file, {
       maxKb: settings.photo_max_kb || 120,
       maxPx: settings.photo_max_dimension_px || 1280,
       // Where and when, burned into the picture: the territory, the exact fix, the time, the rep.
       stamp: await stampFor({ fix: fix.value, place: await territoryPlace() }),
     })
-    selfie.value = out.dataUrl
-    selfieKb.value = out.kb
-    selfieAt.value = new Date().toLocaleTimeString('en-IN',
-      { hour: '2-digit', minute: '2-digit' })
+    if (verdict.status === 'failed') {
+      // Not a usable selfie. Kept aside rather than thrown away: after two tries the rep may use
+      // it anyway, and a face detector is wrong in a dim yard before sunrise more often than a
+      // person is.
+      faceFails.value += 1
+      candidate.value = out
+      selfie.value = null
+      faceNote.value = ''
+      faceProblem.value = problemFor(verdict)
+      return
+    }
+    faceFails.value = 0
+    candidate.value = null
+    faceNote.value = noteFor(verdict.status) || ''
+    takeSelfie(out)
   } catch {
     error.value = t('Could not read that photo. Try taking it again.')
   } finally {
-    event.target.value = ''
+    checking.value = false
+    input.value = ''
   }
+}
+
+function takeSelfie(out) {
+  selfie.value = out.dataUrl
+  selfieKb.value = out.kb
+  selfieAt.value = new Date().toLocaleTimeString('en-IN',
+    { hour: '2-digit', minute: '2-digit' })
+}
+
+function problemFor(verdict) {
+  if (verdict.code === 'many_faces') {
+    return t('{n} faces found. Only you should be in the photo. Take it again.', { n: verdict.faces })
+  }
+  if (verdict.code === 'too_small') {
+    return t('Your face is too small in the photo. Come closer to the camera.')
+  }
+  return t('No face found. Face the camera in good light and take the photo again.')
+}
+
+/** After two failed tries: the rep says the photo is fine, and the day records that they did. */
+function useAnyway() {
+  if (!candidate.value) return
+  takeSelfie(candidate.value)
+  faceNote.value = noteFor('failed', { overridden: true })
+  faceProblem.value = ''
+  candidate.value = null
 }
 
 async function begin() {
@@ -95,6 +156,7 @@ async function begin() {
     await dayStore.start({
       ...fix.value,
       selfie: selfie.value,
+      selfie_face_check: faceNote.value || undefined,
       odometer_start: odometer.value ? Number(odometer.value) : null,
     })
     // Home, which is Today for a rep and the Team board for a manager who starts a market day.
@@ -153,6 +215,14 @@ async function begin() {
         </span>
         <input type="file" accept="image/*" capture="user" hidden @change="onSelfie" />
       </label>
+
+      <p v-if="checking" class="muted checking" role="status">{{ t('Checking the photo…') }}</p>
+      <div v-if="faceProblem" class="card face-problem" role="alert">
+        <p>{{ faceProblem }}</p>
+        <button v-if="canOverride" type="button" class="anyway" @click="useAnyway">
+          {{ t('Use this photo anyway') }}
+        </button>
+      </div>
 
       <div class="card">
         <label class="lbl" for="odo">
@@ -257,6 +327,12 @@ h2 { margin: 2px 0 0; font-size: 20px; overflow-wrap: anywhere; }
 .fact { display: flex; align-items: center; gap: 10px; color: var(--muted); }
 .fact > span { display: grid; gap: 1px; min-width: 0; }
 .fact b { color: var(--ink); }
+
+.checking { margin: -4px 2px 0; }
+.face-problem { border-color: var(--warn, var(--line)); display: grid; gap: 10px; }
+.face-problem p { margin: 0; }
+.anyway { min-height: 48px; padding: 10px 14px; border-radius: 6px; font-weight: 600;
+          background: var(--surface); color: var(--primary); border: 1px solid var(--primary); }
 
 .err { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: 14px;
        background: var(--crit-soft); color: var(--crit); border-radius: 6px; padding: 10px 12px; }

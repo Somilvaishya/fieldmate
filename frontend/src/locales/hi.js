@@ -22,6 +22,14 @@ export default {
   'Getting a fix…': 'लोकेशन ली जा रही है…',
   'Tap to try again': 'दोबारा लेने के लिए दबाएँ',
   'Take the start-of-day photo': 'दिन शुरू करने की फ़ोटो लें',
+  'Checking the photo…': 'फ़ोटो जाँची जा रही है…',
+  'No face found. Face the camera in good light and take the photo again.':
+    'चेहरा नहीं मिला। रोशनी में कैमरे की तरफ़ देखें और फ़ोटो दोबारा लें।',
+  '{n} faces found. Only you should be in the photo. Take it again.':
+    '{n} चेहरे मिले। फ़ोटो में सिर्फ़ आप होने चाहिए। दोबारा लें।',
+  'Your face is too small in the photo. Come closer to the camera.':
+    'फ़ोटो में आपका चेहरा बहुत छोटा है। कैमरे के थोड़ा पास आएँ।',
+  'Use this photo anyway': 'फिर भी यही फ़ोटो इस्तेमाल करें',
   'Recorded with your day.': 'आपके दिन के साथ दर्ज हो गई।',
   "Today's route": 'आज का रूट',
   'Shops planned': 'तय दुकानें',
